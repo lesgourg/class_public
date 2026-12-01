@@ -3051,9 +3051,11 @@ int perturbations_solve(
   /* will be at least the first time in the background table */
   tau_lower = pba->tau_table[0];
 
+  /* long_info, as in the bisection below: the check on om*tau reads
+     Omega_m and rho_crit, which normal_info does not fill */
   class_call(background_at_tau(pba,
                                tau_lower,
-                               normal_info,
+                               long_info,
                                inter_normal,
                                &(ppw->last_index_back),
                                ppw->pvecback),
@@ -5886,7 +5888,7 @@ int perturbations_initial_conditions(struct precision * ppr,
   double s2_squared, ssqrt3;
   /* For vector initial conditions */
   double Phi0,R_Hu,om,cH;
-  double V_init=0., theta_b=0., l1_ur=0., l2_ur=0., l4_ur=0.;
+  double V_init=0., theta_b=0., l1_ur=0., l2_ur=0., l4_ur=0., l1_ncdm;
   /* For tensor initial conditions */
   double k2, q2, h_corr_2;
 
@@ -6502,11 +6504,6 @@ int perturbations_initial_conditions(struct precision * ppr,
       l1_ur = -Phi0 * (5.*rho_r + 4.*rho_nu) / (4.*rho_nu);
       /* In TCA theta_b stands for the velocity (akak vorticity) of the fluid, hence 3.8 of 2410.03612. */
       theta_b = Phi0/(1.+R_Hu) * (5.*rho_r + 4.*rho_nu) / (4.*ppw->pvecback[pba->index_bg_rho_g]);
-      /* If not synchronous gauge we must add V to the velocities */
-      if (ppt->gauge == newtonian) {
-        l1_ur += V_init;
-        theta_b += V_init;
-      }
       /* Quadrupole of neutrinos, 3.7 of 2410.03612 */
       l2_ur = -Phi0 *k*_SQRT3_*ssqrt3 *(5./12*rho_r/rho_nu*tau+ cH/6.*tau*tau);
       /* l=3 is not excited for small k corresponding to q/sqrt(K) = 3, since in that case l_max = 2. */
@@ -6525,11 +6522,6 @@ int perturbations_initial_conditions(struct precision * ppr,
       /* Eq. 3.28, dipole of neutrinos */
       l1_ur = Phi0/8.*(k*k -2.*pba->K)*rho_r/rho_nu*tau*tau;
       /* Eq 3.31. In TCA theta_b stands for the velocity of the tight coupled fluid. It stays null. */
-      /* If not synchronous gauge we must add V to the velocities */
-      if (ppt->gauge == newtonian) {
-        l1_ur += V_init;
-        theta_b += V_init;
-      }
       /* Quadrupole of neutrinos Eq. 3.29 */
       l2_ur = -Phi0 *k*_SQRT3_*ssqrt3 *(5./12*rho_r/rho_nu*tau+ cH/6.*tau*tau);
       /* l=3 is not excited for small k corresponding to q/sqrt(K) = 3, since in that case l_max = 2. */
@@ -6550,7 +6542,8 @@ int perturbations_initial_conditions(struct precision * ppr,
 
     /* Gauge transformations */
 
-    /* From synchronous to Newtonian gauge, add V to the velocities */
+    /* From synchronous to Newtonian gauge, add V to the velocities (once:
+       the initial conditions above are all in synchronous gauge) */
     if (ppt->gauge == newtonian) {
       l1_ur += V_init;
       ppw->pv->y[ppw->pv->index_pt_theta_b] += V_init;
@@ -6583,7 +6576,18 @@ int perturbations_initial_conditions(struct precision * ppr,
       /* The hierarchy is only integrated in the optimal case. */
       for (n_ncdm=0; n_ncdm < pba->N_ncdm; n_ncdm++){
         for (index_q=0; index_q < ppw->pv->q_size_ncdm[n_ncdm]; index_q ++) {
-          ppw->pv->y[idx] = (-2.*_SQRT2_*l1_ur + 2./_SQRT3_*l3_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
+          /* In Newtonian gauge, l1_ur contains the boost by V_init, which
+             shifts the momentum of a massless particle by q n.V. That of a
+             massive one is shifted by epsilon n.V, so the dipole of each bin
+             gets epsilon/q times the boost (as in the Newtonian equation of
+             Psi_0 in perturbations_derivs()). */
+          l1_ncdm = l1_ur;
+          if (ppt->gauge == newtonian) {
+            q = pba->q_ncdm[n_ncdm][index_q];
+            epsilon = sqrt(q*q+a*a*pba->M_ncdm[n_ncdm]*pba->M_ncdm[n_ncdm]);
+            l1_ncdm += (epsilon/q-1.)*V_init;
+          }
+          ppw->pv->y[idx] = (-2.*_SQRT2_*l1_ncdm + 2./_SQRT3_*l3_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
           ppw->pv->y[idx+1] = (-2.*_SQRT2_/_SQRT3_*l2_ur + 2./_SQRT5_*l4_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
           ppw->pv->y[idx+2] = (-2./_SQRT3_*l3_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
           ppw->pv->y[idx+3] = (-2./_SQRT5_*l4_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
@@ -9078,8 +9082,9 @@ int perturbations_sources(
 
         /* In Newtonian gauge, the source terms are in 2.26 of 2410.03612 or 35 of astro-ph/9709066 */
 
-        /* l=1 and m=1 source */
-        _set_source_(ppt->index_tp_vector_t1) = ppw->pvecmetric[ppw->index_mt_V_prime]*pvecthermo[pth->index_th_exp_m_kappa]
+        /* l=1 and m=1 source. V' is read from dy: ppw->pvecmetric holds the V' of the
+           last call to perturbations_derivs(), which need not be at this time. */
+        _set_source_(ppt->index_tp_vector_t1) = dy[ppw->pv->index_pt_V]*pvecthermo[pth->index_th_exp_m_kappa]
           +pvecthermo[pth->index_th_g]*theta_b;
         /* l=2 and m=1 source */
         _set_source_(ppt->index_tp_t2) = pvecthermo[pth->index_th_g] * P;
@@ -11398,15 +11403,18 @@ int perturbations_derivs(double tau,
             -(l+2.)*k*cotKgen*y[pv->index_pt_l1_g+l-1]
             -pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_l1_g+l-1];
 
+          /* Pitrou-Riazuelo closure relation using (10) of 2005.12119 with
+             m=1: (l+3), 1/(l-2) and m q/l, as for the tensor E and B, and
+             unlike the temperature closure above, which is (9) */
           l = pv->l_max_pol_g;
-          dy[pv->index_pt_E2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-1.)*y[pv->index_pt_E2+l-3]
-            +q_m*2./l*y[pv->index_pt_B2+l-2]
-            -(l+2.)*k*cotKgen*y[pv->index_pt_E2+l-2]
+          dy[pv->index_pt_E2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-2.)*y[pv->index_pt_E2+l-3]
+            +q_m/l*y[pv->index_pt_B2+l-2]
+            -(l+3.)*k*cotKgen*y[pv->index_pt_E2+l-2]
             -pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_E2+l-2];
 
-          dy[pv->index_pt_B2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-1.)*y[pv->index_pt_B2+l-3]
-            -q_m*2./l*y[pv->index_pt_E2+l-2]
-            -(l+2.)*k*cotKgen*y[pv->index_pt_B2+l-2]
+          dy[pv->index_pt_B2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-2.)*y[pv->index_pt_B2+l-3]
+            -q_m/l*y[pv->index_pt_E2+l-2]
+            -(l+3.)*k*cotKgen*y[pv->index_pt_B2+l-2]
             -pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_B2+l-2];
 
           break;
@@ -11459,16 +11467,21 @@ int perturbations_derivs(double tau,
     }
     /* RSA approximation */
     else {
-      /* If RSA is on we still need to integrate the baryons but we set \f$ v^{synch}_photons=0 \f$. */
+      /* If RSA is on we still need to integrate the baryons. The photon
+         multipoles average out in the Newtonian frame (Theta_l = 0 for l >= 1,
+         as in 2410.03612 and in perturbations_sources()), so that the photon
+         velocity is \f$ v^{synch}_photons = -V \f$ in synchronous gauge and
+         \f$ v^{newt}_photons = 0 \f$ in Newtonian gauge. The drag has the same
+         1/R_Hu as without RSA. */
       if (ppt->gauge == synchronous) {
 
         dy[pv->index_pt_theta_b] = -(1-3.*cb2)*a_prime_over_a*y[pv->index_pt_theta_b]
-          - pvecthermo[pth->index_th_dkappa]*(y[pv->index_pt_theta_b]-0.);
+          - pvecthermo[pth->index_th_dkappa]*(y[pv->index_pt_theta_b] + y[pv->index_pt_V])/R_Hu;
       }
       else if (ppt->gauge == newtonian) {
 
         dy[pv->index_pt_theta_b] = -(1-3.*cb2)*a_prime_over_a*y[pv->index_pt_theta_b]
-          - pvecthermo[pth->index_th_dkappa]*(y[pv->index_pt_theta_b] - y[pv->index_pt_V])
+          - pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_theta_b]/R_Hu
           + pvecmetric[ppw->index_mt_V_prime]+(1.-3.*cb2)*a_prime_over_a*y[pv->index_pt_V];
       }
     }
@@ -11569,19 +11582,33 @@ int perturbations_derivs(double tau,
           epsilon = sqrt(q*q+a2*pba->M_ncdm[n_ncdm]*pba->M_ncdm[n_ncdm]);
           qk_div_epsilon = k*q/epsilon;
 
+          /* The metric terms: in synchronous gauge, the metric changes
+             the momentum by dq/dtau = -q h'_ij n^i n^j / 2 for any mass
+             (Ma & Bertschinger 1995, eq. 30), so its term is the massless
+             one times -1/4 dlnf0/dlnq, with k and not qk/epsilon (as in the
+             scalar and tensor ncdm equations). The Newtonian gauge follows
+             by the boost to the frame moving with V, which shifts the
+             momentum of each bin by epsilon n.V: Psi_0 gets epsilon/q
+             times the massless shift, and its derivative brings
+             (epsilon/q) V' and V d(epsilon/q)/dtau = V (a'/a) a^2 M^2/(q epsilon).
+             Both reduce to the ur equations for M -> 0. */
+
           if (ppt->gauge == synchronous) {
 
             /** - ----> ncdm density for given momentum bin */
 
             dy[idx] = -qk_div_epsilon*y[idx+1];
             dy[idx+1] = qk_div_epsilon/3.*(1*s_l[1]*y[idx]-2.*s_l[2]*y[idx+2])
-              +4.0/(3.0*_SQRT2_)*ssqrt3*(-qk_div_epsilon*y[pv->index_pt_V])*(-0.25*dlnf0_dlnq);//TBC
+              +4.0/(3.0*_SQRT2_)*ssqrt3*(-k*y[pv->index_pt_V])*(-0.25*dlnf0_dlnq);
           }
           else if (ppt->gauge == newtonian) {
 
             /** - ----> ncdm density for given momentum bin */
 
-            dy[idx] = -qk_div_epsilon*y[idx+1] -2.*_SQRT2_*pvecmetric[ppw->index_mt_V_prime]*(-0.25*dlnf0_dlnq);
+            dy[idx] = -qk_div_epsilon*y[idx+1]
+              -2.*_SQRT2_*(epsilon/q*pvecmetric[ppw->index_mt_V_prime]
+                           +a_prime_over_a*a2*pba->M_ncdm[n_ncdm]*pba->M_ncdm[n_ncdm]/(q*epsilon)*y[pv->index_pt_V])
+              *(-0.25*dlnf0_dlnq);
 
             dy[idx+1] = qk_div_epsilon/3.*(1*s_l[1]*y[idx]-2.*s_l[2]*y[idx+2]);
 

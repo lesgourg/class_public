@@ -579,6 +579,47 @@ class TestClass(unittest.TestCase):
         self.cosmo_newt.compute()
         self.assertLess(abs(self.cosmo.sigma8()/self.cosmo_newt.sigma8()-1.), 1.e-7)
 
+    @parameterized.expand([
+        ('optimal', 'optimal'),
+        ('tam', 'tam'),
+    ])
+    @attr('test_scenario')
+    def test_tensors_in_closed_universe(self, name, hierarchy):
+        """Check that tensor modes run in a closed universe, where q_max is below the flat approximation"""
+        self.cosmo.set({'output': 'tCl pCl', 'modes': 't', 'r': 0.1, 'l_max_tensors': 600,
+                        'Omega_k': -0.01, 'hierarchy': hierarchy})
+        self.cosmo.compute()
+        cl = self.cosmo.raw_cl()
+        for spectrum in ['tt', 'ee', 'bb']:
+            self.assertTrue(np.all(np.isfinite(cl[spectrum][2:])))
+            self.assertTrue(np.all(cl[spectrum][2:] > 0.))
+
+    @parameterized.expand([
+        ('iso_optimal', {'ic_v': 'iso'}),
+        ('oct_optimal', {'ic_v': 'oct'}),
+        ('iso_tam', {'ic_v': 'iso', 'hierarchy': 'tam'}),
+        ('oct_tam', {'ic_v': 'oct', 'hierarchy': 'tam'}),
+        ('oct_tam_open', {'ic_v': 'oct', 'hierarchy': 'tam', 'Omega_k': 0.05}),
+        ('oct_tam_closed', {'ic_v': 'oct', 'hierarchy': 'tam', 'Omega_k': -0.05}),
+        # Both gauges must use the same momentum bins of the ncdm
+        ('oct_ncdm_exact', {'ic_v': 'oct', 'N_ur': 2.0328, 'N_ncdm': 1, 'm_ncdm': 0.5,
+                            'vector_method': 'exact',
+                            'tol_ncdm_synchronous': 1.e-5, 'tol_ncdm_newtonian': 1.e-5}),
+    ])
+    @attr('test_scenario')
+    def test_vector_gauge_invariance(self, name, settings):
+        """Check that the vector C_l are the same in the synchronous and the Newtonian gauge"""
+        settings = dict(settings, output='tCl pCl', modes='v')
+        self.cosmo.set(dict(settings, gauge='synchronous'))
+        self.cosmo.compute()
+        self.cosmo_newt.set(dict(settings, gauge='newtonian'))
+        self.cosmo_newt.compute()
+        cl_sync = self.cosmo.raw_cl()
+        cl_newt = self.cosmo_newt.raw_cl()
+        for spectrum in ['tt', 'ee', 'bb']:
+            self.assertLess(np.max(np.abs(cl_newt[spectrum][2:]/cl_sync[spectrum][2:]-1.)),
+                            COMPARE_CL_RELATIVE_ERROR, spectrum)
+
     def has_incompatible_input(self):
 
         should_fail = False
