@@ -5,6 +5,8 @@ import numpy as np
 import os
 import subprocess as sbp
 import sys
+import shlex
+import tempfile
 
 def binaries_directory():
     path = "."
@@ -25,18 +27,53 @@ print("BIN_DIR",bin_dir)
 # Get the root folder of the CLASS installation -- this setup.py should be in that folder
 root_folder = os.path.dirname(os.path.abspath(__file__))
 
-# Recover the gcc compiler
-GCCPATH_STRING = sbp.Popen(
-    ['gcc', '-print-libgcc-file-name'],
-    stdout=sbp.PIPE).communicate()[0]
-GCCPATH = os.path.normpath(os.path.dirname(GCCPATH_STRING)).decode()
+# Recover the compiler
+cc_cmd = shlex.split(os.environ.get("CC", "cc"))
+
+# Check if there is a gcc (or other compiler that supports this option)
+# that we can explicitly include during compilation
+def get_compiler_lib_dir(cmd):
+    try:
+        res = sbp.run(
+            cmd + ["-print-libgcc-file-name"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return os.path.normpath(os.path.dirname(res.stdout.strip()))
+    except OSError:
+        pass
+    return None
+# Try to see if we can/need to use mvec/m
+def supports_mvec(cmd):
+    # Test linking a minimal program with -lmvec and -lm
+    code = "int main(void) { return 0; }\n"
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            src_path = os.path.join(tmpdir, "probe.c")
+            out_path = os.path.join(tmpdir, "probe.out")
+            with open(src_path, "w", encoding="utf-8") as f:
+                f.write(code)
+            res = sbp.run(
+                cmd + [src_path, "-lmvec", "-lm", "-o", out_path],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return res.returncode == 0
+    except OSError:
+        return False
+
+# Now check what actually needs to be added:
+library_dirs = [root_folder]
+compiler_lib_dir = get_compiler_lib_dir(cc_cmd)
+if compiler_lib_dir and (compiler_lib_dir not in library_dirs):
+  library_dirs.append(compiler_lib_dir)
 
 liblist = ["class"]
-MVEC_STRING = sbp.Popen(
-    ['gcc', '-lmvec'],
-    stderr=sbp.PIPE).communicate()[1]
-if b"mvec" not in MVEC_STRING:
-    liblist += ["mvec","m"]
+if supports_mvec(cc_cmd):
+  liblist += ["mvec", "m"]
 
 # define absolute paths
 include_folder = os.path.join(root_folder, "include")
@@ -57,7 +94,7 @@ with open(os.path.join(include_folder, 'common.h'), 'r') as v_file:
 classy_ext = Extension("classy._classy", [os.path.join("python", "classy.pyx")],
                        include_dirs=[np.get_include(), include_folder, heat_folder, recfast_folder, hyrec_folder],
                        libraries=liblist,
-                       library_dirs=[root_folder, GCCPATH],
+                       library_dirs=library_dirs,
                        language="c++",
                        extra_compile_args=["-std=c++11"],
                        depends=["libclass.a","python/cclassy.pxd"]

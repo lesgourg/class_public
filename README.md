@@ -22,13 +22,14 @@ https://github.com/lesgourg/class_public. Go to the class directory
 (cd class/ or class_public/ or class_vx.y.z/) and compile (make clean;
 make class). You can usually speed up compilation with the option -j:
 make -j class. If the first compilation attempt fails, you may need to
-open the Makefile and adapt the name of the compiler (default: gcc),
-of the optimization flag (default: -O4 -ffast-math) and of the OpenMP
-flag (default: -fopenmp; this flag is facultative, you are free to
-compile without OpenMP if you don't want parallel execution; note that
-you need the version 4.2 or higher of gcc to be able to compile with
--fopenmp). Many more details on the CLASS compilation are given on the
-wiki page
+manually set the options in the Makefile (such as the C compiler CC,
+the C++ compiler CXX, or its options CXXSTD). One quick way to do it
+is on the command line, e.g.
+CC=/path/to/a/specific/compiler PYTHON=python3 make -j
+Usually the compiler should be auto-detected. You can also use it for
+the pip installation, such as for example
+CC=gcc-14 CXX=g++-14 pip install .
+Many more details on the CLASS compilation are given on the wiki page
 
 https://github.com/lesgourg/class_public/wiki/Installation
 
@@ -73,8 +74,9 @@ Python
 To use CLASS from python, or ipython notebooks, or from the Monte
 Python parameter extraction code, you need to compile not only the
 code, but also its python wrapper. This can be done by typing just
-'make' instead of 'make class' (or for speeding up: 'make -j'). More
-details on the wrapper and its compilation are found on the wiki page
+'make' instead of 'make class' (or for speeding up: 'make -j'). It
+can also be done with the usual 'pip install .'. More details on
+the wrapper and its compilation are found on the wiki page
 
 https://github.com/lesgourg/class_public/wiki
 
