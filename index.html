@@ -169,10 +169,10 @@ The use of CLASS is free provided that when you use it in a publication, you cit
   There are three ways to get CLASS:
   <li> If you only want to use it from python and not modify it, just install it as a python module with <tt>pip install classy</tt> (or <tt>pip3 ...</tt>). <tt>classy</tt> is the name of the pyhton wrapper of the C code.
     <p>
-      <li> If you are familiar with <tt>git</tt> repositories, and you wish to develop a new branch of the code, or see all public branches and/or old versions, you will prefer to clone it from the <a href="https://github.com/lesgourg/class_public" target="_blank">class_public</a> git repository. Then, go to the class directory (<tt>cd class_public-v3.4.3/</tt>) and build the python module from the downloaded code with <tt>pip install .</tt> (if you prefer, you may compile only the C code with <tt>make -j class</tt>).
+      <li> If you are familiar with <tt>git</tt> repositories, and you wish to develop a new branch of the code, or see all public branches and/or old versions, you will prefer to clone it from the <a href="https://github.com/lesgourg/class_public" target="_blank">class_public</a> git repository. Then, go to the class directory (<tt>cd class_public-v3.4.4/</tt>) and build the python module from the downloaded code with <tt>pip install .</tt> (if you prefer, you may compile only the C code with <tt>make -j class</tt>).
         <p>
-  <li> If you don't want to use git, you may download a tar.gz archive of the latest released (master branch) version, v3.4.3, by clicking <a href="class_public-3.4.3.tar.gz" download="class_public-3.4.3.tar.gz">class_public-3.4.3.tar.gz</a>. Then, unpack the archive (<tt>tar -zxvf
-class_public-v3.4.3.tar.gz</tt>), go to the class directory, and follow the same steps as described in the previous point.
+  <li> If you don't want to use git, you may download a tar.gz archive of the latest released (master branch) version, v3.4.4, by clicking <a href="class_public-3.4.4.tar.gz" download="class_public-3.4.4.tar.gz">class_public-3.4.4.tar.gz</a>. Then, unpack the archive (<tt>tar -zxvf
+class_public-v3.4.4.tar.gz</tt>), go to the class directory, and follow the same steps as described in the previous point.
 <p>
 <hr color=#d2b48c>
 <h2><a name="documentation">Documentation</a></h2>
@@ -275,6 +275,7 @@ In case you are interested in downloading an old version, go to the
           <li> 4.10.2026 (<tt>v3.4.1</tt>): much higher accuracy for CMB lensing potential Cl's at low l:  <tt>l_switch_limber</tt> increased to 30; improved time sampling for transfer source function of CMB lensing, controlled by new precision parameters <tt>cmb_lensing_sampling_factor</tt> and <tt>_fraction</tt>; previous accuracy parameter <tt>perturbations_sampling_boost_above_age_fraction</tt> set by default to 1, that is, feature disabled (thanks to C. Pitrou).
           <li> 5.11.2026 (<tt>v3.4.2</tt>): new option <tt>'tabulated'</tt> for the input field <tt>'selection'</tt>. This allows the user to pass tabulated selection functions dN/dz for each bin, through an input <tt>'selection_file'</tt>. This adds up to the previous option of passing a global dNdz and multiplying it by a Gaussian, top-hat or Dirac in each bin. See details in <tt>'explanatory'</tt>, and an example of input file in <tt>'myselection_bins.dat'</tt>. Besides, some internal functions of the transfer module have been extensively restructured for more clarity, homogeneity, performance and accuracy. Everything that distinguishes transfer types is defined once before the main loops. The code avoids previous redundancies, fixes an accuracy issue when using very narrow redshift bins in density Cls, and uses more efficient schemes. (Changes defined by us and implemented by ClaudeCode 5.5.)
           <li> 17.11.2026 (<tt>v3.4.3</tt>): about 3x speed up (with slighty enhanced precision with respect to cosmic variance and instrumental noise: default settings tested to be sufficient for MCMC fits to Planck+SPT+ACT). New optimisation of existing precision parameters, improved l-dependent scheme to cut scalar CMB transfer functions at large k, and new Dormand-Prince 5(4) evolver, <tt>rkdp45</tt>. CLASS still uses <tt>ndf15</tt> for perturbations in situations where the system is very stiff, and defaults to <tt>rkdp45</tt> otherwise (logic defined in <tt>input_select_perturbations_evolver()</tt>). Also, minor bug fix related to the TAM hierarchy for tensor, and increased accuracy for the CPL model. (Profiling and checking performed by ClaudeCode 5.5.)
+          <li> 1.12.2026 (<tt>v3.4.4</tt>): minor bug fixes in vector and tensor mode equations; more robust automatic choice of evolver (<tt>ndf15</tt> vs. <tt>rkdp45</tt>); most memory leaks avoided when the CLASS calculation does not complete for a particular model during an MCMC; selection of C/C++ compilers and python version treated more consistently during compilation (credits: Marc Paterno); improved shooting accuracy and avoid occasional segfaults in <tt>ndf15</tt> evolver (credits: Adam Smith and Eleonora Di Valentino)
         </ul>
       </td>
     </tr>
@@ -811,6 +812,6 @@ href="https://github.com/brinckmann/montepython_public" target="_blank">montepyt
 <td width=30> </td> </table>
 
 <h5>Webmaster Julien Lesgourgues; thanks to Diego Blas for aesthetic advices.</hr>
-<h5>Last update on the 18.11.2026</h5>
+<h5>Last update on the 1.12.2026</h5>
 </body>
 </html>
