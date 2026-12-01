@@ -1044,16 +1044,17 @@ int perturbations_init(
                      ppt->error_message,
                      ppt->error_message);
 
-          class_call(perturbations_solve(ppr,
-                                         pba,
-                                         pth,
-                                         ppt,
-                                         index_md,
-                                         index_ic,
-                                         index_k,
-                                         &pw),
-                     ppt->error_message,
-                     ppt->error_message);
+          class_call_except(perturbations_solve(ppr,
+                                                pba,
+                                                pth,
+                                                ppt,
+                                                index_md,
+                                                index_ic,
+                                                index_k,
+                                                &pw),
+                            ppt->error_message,
+                            ppt->error_message,
+                            perturbations_workspace_free(ppt,index_md,&pw));
 
           class_call(perturbations_workspace_free(ppt,index_md,&pw),
                      ppt->error_message,
@@ -1068,7 +1069,8 @@ int perturbations_init(
 
   } /* end loop over modes */
 
-  class_finish_parallel();
+  /* if a wavenumber failed, free the tables: ppt->is_allocated is still false, so the caller will not */
+  class_finish_parallel_except(perturbations_free_noinput(ppt));
 
 
   /** - spline the source array with respect to the time variable */
@@ -1102,7 +1104,7 @@ int perturbations_init(
 
     } /* end of loop over mode */
 
-    class_finish_parallel();
+    class_finish_parallel_except(perturbations_free_noinput(ppt));
   }
 
   ppt->is_allocated = _TRUE_;
@@ -1143,10 +1145,29 @@ int perturbations_free(
                        struct perturbations * ppt
                        ) {
 
+  perturbations_free_input(ppt);
+
+  perturbations_free_noinput(ppt);
+
+  ppt->is_allocated = _FALSE_;
+  return _SUCCESS_;
+
+}
+
+/**
+ * Free only the memory allocated by perturbations_init(), not the input arrays
+ * freed by perturbations_free_input()
+ *
+ * @param ppt Input: perturbation structure to be freed
+ * @return the error status
+ */
+
+int perturbations_free_noinput(
+                               struct perturbations * ppt
+                               ) {
+
   int index_md,index_ic,index_tp;
   int filenum;
-
-  perturbations_free_input(ppt);
 
   if (ppt->has_perturbations == _TRUE_) {
 
@@ -1208,7 +1229,6 @@ int perturbations_free(
 
   }
 
-  ppt->is_allocated = _FALSE_;
   return _SUCCESS_;
 
 }
@@ -2871,6 +2891,45 @@ int perturbations_workspace_free (
 }
 
 /**
+ * Free the local arrays of perturbations_solve() and the current vector of perturbations, on its error returns.
+ *
+ * @param ppt                Input: pointer to perturbation structure
+ * @param interval_number_of Input: number of intervals of each approximation (or NULL)
+ * @param interval_limit     Input: limits of the intervals (or NULL)
+ * @param interval_approx    Input: approximation scheme in each interval (or NULL)
+ * @param interval_number    Input: number of intervals
+ * @param ppw                Input: perturbation workspace
+ * @return the error status
+ */
+
+int perturbations_solve_free(
+                             struct perturbations * ppt,
+                             int * interval_number_of,
+                             double * interval_limit,
+                             int ** interval_approx,
+                             int interval_number,
+                             struct perturbations_workspace * ppw
+                             ) {
+  int index_interval;
+
+  free(interval_number_of);
+  free(interval_limit);
+  if (interval_approx != NULL) {
+    for (index_interval=0; index_interval<interval_number; index_interval++)
+      free(interval_approx[index_interval]);
+    free(interval_approx);
+  }
+  if (ppw->pv != NULL) {
+    class_call(perturbations_vector_free(ppw->pv),
+               ppt->error_message,
+               ppt->error_message);
+    ppw->pv = NULL;
+  }
+
+  return _SUCCESS_;
+}
+
+/**
  * Solve the perturbation evolution for a given mode, initial
  * condition and wavenumber, and compute the corresponding source
  * functions.
@@ -2931,19 +2990,19 @@ int perturbations_solve(
   double k;
 
   /* number of time intervals where the approximation scheme is uniform */
-  int interval_number;
+  int interval_number = 0;
 
   /* index running over such time intervals */
   int index_interval;
 
   /* number of time intervals where each particular approximation is uniform */
-  int * interval_number_of;
+  int * interval_number_of = NULL;
 
   /* edge of intervals where approximation scheme is uniform: tau_ini, tau_switch_1, ..., tau_end */
-  double * interval_limit;
+  double * interval_limit = NULL;
 
   /* array of approximation scheme within each interval: interval_approx[index_interval][index_ap] */
-  int ** interval_approx;
+  int ** interval_approx = NULL;
 
   /* index running over approximations */
   int index_ap;
@@ -2970,6 +3029,9 @@ int perturbations_solve(
   ppw->last_index_back=0;
   ppw->last_index_thermo=0;
   ppw->inter_mode = inter_normal;
+
+  /* the vector of perturbations is allocated by perturbations_vector_init() */
+  ppw->pv = NULL;
 
   /** - get wavenumber value */
   k = ppt->k[index_md][index_k];
@@ -3141,19 +3203,20 @@ int perturbations_solve(
 
   ppw->inter_mode = inter_normal;
 
-  class_call(perturbations_find_approximation_number(ppr,
-                                                     pba,
-                                                     pth,
-                                                     ppt,
-                                                     index_md,
-                                                     k,
-                                                     ppw,
-                                                     tau,
-                                                     ppt->tau_sampling[tau_actual_size-1],
-                                                     &interval_number,
-                                                     interval_number_of),
-             ppt->error_message,
-             ppt->error_message);
+  class_call_except(perturbations_find_approximation_number(ppr,
+                                                            pba,
+                                                            pth,
+                                                            ppt,
+                                                            index_md,
+                                                            k,
+                                                            ppw,
+                                                            tau,
+                                                            ppt->tau_sampling[tau_actual_size-1],
+                                                            &interval_number,
+                                                            interval_number_of),
+                    ppt->error_message,
+                    ppt->error_message,
+                    perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
   class_alloc(interval_limit,(interval_number+1)*sizeof(double),ppt->error_message);
 
@@ -3162,24 +3225,26 @@ int perturbations_solve(
   for (index_interval=0; index_interval<interval_number; index_interval++)
     class_alloc(interval_approx[index_interval],ppw->ap_size*sizeof(int),ppt->error_message);
 
-  class_call(perturbations_find_approximation_switches(ppr,
-                                                       pba,
-                                                       pth,
-                                                       ppt,
-                                                       index_md,
-                                                       k,
-                                                       ppw,
-                                                       tau,
-                                                       ppt->tau_sampling[tau_actual_size-1],
-                                                       ppr->tol_tau_approx,
-                                                       interval_number,
-                                                       interval_number_of,
-                                                       interval_limit,
-                                                       interval_approx),
-             ppt->error_message,
-             ppt->error_message);
+  class_call_except(perturbations_find_approximation_switches(ppr,
+                                                              pba,
+                                                              pth,
+                                                              ppt,
+                                                              index_md,
+                                                              k,
+                                                              ppw,
+                                                              tau,
+                                                              ppt->tau_sampling[tau_actual_size-1],
+                                                              ppr->tol_tau_approx,
+                                                              interval_number,
+                                                              interval_number_of,
+                                                              interval_limit,
+                                                              interval_approx),
+                    ppt->error_message,
+                    ppt->error_message,
+                    perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
   free(interval_number_of);
+  interval_number_of = NULL;
 
   /** - fill the structure containing all fixed parameters, indices
       and workspaces needed by perturbations_derivs */
@@ -3232,13 +3297,14 @@ int perturbations_solve(
 
     /** compute free-streaming coefficients */
 
-    class_call(perturbations_update_streaming_coefficients(pba,
-						    ppt,
-						    index_md,
-						    k,
-						    ppw),
-	       ppt->error_message,
-	       ppt->error_message);
+    class_call_except(perturbations_update_streaming_coefficients(pba,
+                                                           ppt,
+                                                           index_md,
+                                                           k,
+                                                           ppw),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
     /** - --> (c) define the vector of perturbations to be integrated
         over. If the current interval starts from the initial time
@@ -3247,18 +3313,19 @@ int perturbations_solve(
         redistribute correctly the perturbations from the previous to
         the new vector of perturbations. */
 
-    class_call(perturbations_vector_init(ppr,
-                                         pba,
-                                         pth,
-                                         ppt,
-                                         index_md,
-                                         index_ic,
-                                         k,
-                                         interval_limit[index_interval],
-                                         ppw,
-                                         previous_approx),
-               ppt->error_message,
-               ppt->error_message);
+    class_call_except(perturbations_vector_init(ppr,
+                                                pba,
+                                                pth,
+                                                ppt,
+                                                index_md,
+                                                index_ic,
+                                                k,
+                                                interval_limit[index_interval],
+                                                ppw,
+                                                previous_approx),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
     /** - --> (d) integrate the perturbations over the current interval. */
 
@@ -3272,24 +3339,25 @@ int perturbations_solve(
       generic_evolver = evolver_ndf15;
     }
 
-    class_call(generic_evolver(perturbations_derivs,
-                               interval_limit[index_interval],
-                               interval_limit[index_interval+1],
-                               ppw->pv->y,
-                               ppw->pv->used_in_sources,
-                               ppw->pv->pt_size,
-                               &ppaw,
-                               ppr->tol_perturbations_integration,
-                               ppr->smallest_allowed_variation,
-                               perturbations_timescale,
-                               ppr->perturbations_integration_stepsize,
-                               ppt->tau_sampling,
-                               tau_actual_size,
-                               perturbations_sources,
-                               perhaps_print_variables,
-                               ppt->error_message),
-               ppt->error_message,
-               ppt->error_message);
+    class_call_except(generic_evolver(perturbations_derivs,
+                                      interval_limit[index_interval],
+                                      interval_limit[index_interval+1],
+                                      ppw->pv->y,
+                                      ppw->pv->used_in_sources,
+                                      ppw->pv->pt_size,
+                                      &ppaw,
+                                      ppr->tol_perturbations_integration,
+                                      ppr->smallest_allowed_variation,
+                                      perturbations_timescale,
+                                      ppr->perturbations_integration_stepsize,
+                                      ppt->tau_sampling,
+                                      tau_actual_size,
+                                      perturbations_sources,
+                                      perhaps_print_variables,
+                                      ppt->error_message),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
   }
 

@@ -521,7 +521,7 @@ int input_shooting(struct file_content * pfc,
   int unknown_parameters_size;
   int counter, index_target;
   int fevals=0;
-  double xzero;
+  double xzero = 0.; /* also written to the input when shooting fails */
   double *dxdF, *x_inout;
   int target_indices[_NUM_TARGETS_];
   int needs_shooting;
@@ -653,6 +653,7 @@ int input_shooting(struct file_content * pfc,
       class_call_try(input_find_root(&xzero,
                                      &fevals,
                                      ppr->tol_shooting_deltax_rel,
+                                     ppr->tol_shooting_deltaF,
                                      &fzw,
                                      errmsg),
                      errmsg,
@@ -901,7 +902,8 @@ int input_needs_shooting_for_target(struct file_content * pfc,
  *
  * @param xzero     Output: root x such that f(x)=0 up to tolerance (f(x) = input_fzerofun_1d)
  * @param fevals    Output: number of iterations (that is, of CLASS runs) needed to find the root
- * @param tol_x_rel Input : Relative tolerance compared to bracket of root that is used to find root.
+ * @param tol_x_rel Input : tolerance on the root relative to the root itself
+ * @param tol_F     Input : the root is also accepted once |f(x)| <= tol_F
  * @param pfzw      Input : pointer to workspace containing targets, unkown parameters and other relevant information
  * @param errmsg    Input/Output: Error message
  * @return the error status
@@ -910,6 +912,7 @@ int input_needs_shooting_for_target(struct file_content * pfc,
 int input_find_root(double *xzero,
                     int *fevals,
                     double tol_x_rel,
+                    double tol_F,
                     struct fzerofun_workspace *pfzw,
                     ErrorMsg errmsg){
 
@@ -925,18 +928,21 @@ int input_find_root(double *xzero,
              errmsg,
              errmsg);
 
+  /* If the shooting fails, the input is read once more with *xzero before the error is reported
+     in background_init(): it must be a valid value of the unknown (e.g. not h = 0) */
+  *xzero = x1;
+
   class_call(input_fzerofun_1d(x1, pfzw, &f1, errmsg),
              errmsg,
              errmsg);
 
   (*fevals)++;
-  dx = 1.5*f1*dxdy;
-  if(fabs(dx) < x1*_EPSILON_){
-    /* In this special case, we are very close to the correct location already
-       (or are even at the exact correct location) */
+  if (fabs(f1) <= tol_F){
+    /* The guess already meets the target */
     *xzero = x1;
     return _SUCCESS_;
   }
+  dx = 1.5*f1*dxdy;
 
   /** Then we do a linear hunt for the boundaries */
   /* Try fifteen times to go above and below the root (i.e. where shooting succeeds) */
@@ -965,11 +971,15 @@ int input_find_root(double *xzero,
     f1 = f2;
   }
 
-  /** Find root using Ridders method (Exchange for bisection if you are old-school) */
+  /** Find root using Ridders method (Exchange for bisection if you are old-school).
+      The tolerance is relative to the root, not to the bracket: the bracket can be orders of
+      magnitude wider than the root, e.g. when the amplitude of a scalar-field potential
+      (root ~1e-7) is tuned from the user's value with dxdy = 1 (bracket ~1). */
   class_call(input_fzero_ridder(input_fzerofun_1d,
                                 x1,
                                 x2,
-                                tol_x_rel*MAX(fabs(x1),fabs(x2)),
+                                tol_x_rel,
+                                tol_F,
                                 pfzw,
                                 &f1,
                                 &f2,
@@ -1022,7 +1032,8 @@ int input_fzerofun_1d(double input,
  * @param func   Input: function y=f(x), with arguments: x, pointer to y, and another pointer containing several fixed parameters
  * @param x1            Input: lower boundary x1<x
  * @param x2            Input: upper boundary x<x2
- * @param xtol          Input: tolerance: |x- true root|<xtol
+ * @param xtol_rel      Input: relative tolerance: |x- true root|<xtol_rel*|x|
+ * @param ftol          Input: x is also accepted as the root once |f(x)|<=ftol
  * @param param         Input: fixed parameters passed to f(x)
  * @param Fx1           Input: f(x1)
  * @param Fx2           Input: f(x2)
@@ -1038,7 +1049,8 @@ int input_fzero_ridder(int (*func)(double x,
                                    ErrorMsg error_message),
                        double x1,
                        double x2,
-                       double xtol,
+                       double xtol_rel,
+                       double ftol,
                        void *param,
                        double *Fx1,
                        double *Fx2,
@@ -1079,7 +1091,7 @@ int input_fzero_ridder(int (*func)(double x,
         return _SUCCESS_;
       }
       xnew=xm+(xm-xl)*((fl >= fh ? 1.0 : -1.0)*fm/s);
-      if (fabs(xnew-ans) <= xtol) {
+      if (fabs(xnew-ans) <= xtol_rel*fabs(xnew)) {
         *xzero = ans;
         return _SUCCESS_;
       }
@@ -1088,7 +1100,7 @@ int input_fzero_ridder(int (*func)(double x,
       class_call((*func)(ans, param, &fnew, error_message),
                  error_message, error_message);
       *fevals = (*fevals)+1;
-      if (fnew == 0.0){
+      if (fabs(fnew) <= ftol){
         *xzero = ans;
         return _SUCCESS_;
       }
@@ -1110,7 +1122,7 @@ int input_fzero_ridder(int (*func)(double x,
       else{
         return _FAILURE_;
       }
-      if (fabs(xh-xl) <= xtol) {
+      if (fabs(xh-xl) <= xtol_rel*fabs(ans)) {
         *xzero = ans;
         return _SUCCESS_;
       }
@@ -5660,12 +5672,19 @@ int input_select_perturbations_evolver(struct file_content * pfc,
       matter, decaying dark radiation, a scalar field, interacting dark
       matter or dark radiation, perturbed recombination, or vector
       modes. WARNING: a new species or option of this kind must be
-      added to this list. */
-  if ((pba->has_dcdm == _TRUE_) ||
-      (pba->has_dr == _TRUE_) ||
-      (pba->has_scf == _TRUE_) ||
-      (pba->has_idr == _TRUE_) ||
-      (pba->has_idm == _TRUE_) ||
+      added to this list.
+
+      The flags pba->has_dcdm, ... are only set by background_indices(),
+      after the input module: here they hold whatever was in memory (the
+      stack of input_try_unknown_parameters() during shooting, or the
+      previous model of the same classy object). So the species are
+      detected from their density parameters instead, with the same
+      tests as in background_indices() (decaying dark radiation only
+      exists together with decaying dark matter). */
+  if ((pba->Omega0_dcdmdr != 0.) ||
+      (pba->Omega0_scf != 0.) ||
+      (pba->Omega0_idr != 0.) ||
+      (pba->Omega0_idm != 0.) ||
       (ppt->has_perturbed_recombination == _TRUE_) ||
       (ppt->has_vectors == _TRUE_))
     return _SUCCESS_;

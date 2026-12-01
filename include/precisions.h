@@ -81,11 +81,11 @@ class_precision_parameter(Omega0_cdm_min_synchronous,double,1.e-10)
  */
 class_precision_parameter(tol_shooting_deltax,double,1.e-4)
 /**
- * Absolute tolerance of function value F during shooting (only 2D case)
+ * Absolute tolerance of function value F during shooting (1D and 2D case)
  */
 class_precision_parameter(tol_shooting_deltaF,double,1.e-6)
 /**
- * Relative tolerance of root x during shooting (only 1D case)
+ * Tolerance of root x during shooting relative to the root itself (only 1D case)
  */
 class_precision_parameter(tol_shooting_deltax_rel,double,1.e-5)
 /**

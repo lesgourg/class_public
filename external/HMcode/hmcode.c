@@ -956,15 +956,16 @@ int hmcode_workspace_init(
     class_alloc(phw->sigma_prime[index_pk],pfo->tau_size*sizeof(double),pfo->error_message);
   }
 
-  /** - fill table with scale independent growth factor */
-
-  class_call(hmcode_fill_growtab(ppr,pba,pfo,phw),
-             pfo->error_message,
-             pfo->error_message);
-
   class_alloc(phw->pk_wiggle, pfo->nk_wiggle*sizeof(double), pfo->error_message);
   class_alloc(phw->ddpk_wiggle, pfo->nk_wiggle*sizeof(double), pfo->error_message);
   class_alloc(phw->lnk_wiggle, pfo->nk_wiggle*sizeof(double), pfo->error_message);
+
+  /** - fill table with scale independent growth factor */
+
+  class_call_except(hmcode_fill_growtab(ppr,pba,pfo,phw),
+                    pfo->error_message,
+                    pfo->error_message,
+                    hmcode_workspace_free(pfo,phw));
 
   return _SUCCESS_;
 }
@@ -2302,6 +2303,11 @@ int hmcode_noradiation_growth_init(
   double neutrino_constant;
   double Omega_nu_rad;
 
+  /* (before allocating anything, so that this error does not leak memory) */
+  class_test(pba->Omega0_scf>0,
+             pfo->error_message,
+             "Cannot use scalar field scf with HMcode (not yet coded)");
+
   class_alloc(phg,sizeof(struct hmcode_growth),pfo->error_message);
   phw->phg = phg;
 
@@ -2369,13 +2375,11 @@ int hmcode_noradiation_growth_init(
   phg->Tcmb = pba->T_cmb;
   phg->om_m = pba->Omega0_m*pba->h*pba->h;
   phg->fnu = pba->Omega0_ncdm_tot/pba->Omega0_m;
-  class_test(pba->Omega0_scf>0,
-             pfo->error_message,
-             "Cannot use scalar field scf with HMcode (not yet coded)");
 
-  class_call(hmcode_noradiation_growth_compute(pfo, phw),
-             phw->phg->error_message,
-             pfo->error_message);
+  class_call_except(hmcode_noradiation_growth_compute(pfo, phw),
+                    phw->phg->error_message,
+                    pfo->error_message,
+                    hmcode_noradiation_growth_free(pfo,phw));
 
   return _SUCCESS_;
 }
@@ -2455,9 +2459,10 @@ int hmcode_noradiation_growth_compute(
     used_in_output[i] = _TRUE_;
   }
 
-  class_call(hmcode_norad(phg, phg->a_ini),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(hmcode_norad(phg, phg->a_ini),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
   f = 1.-phg->pvecnorad[phg->index_norad_Om];
 
@@ -2465,99 +2470,106 @@ int hmcode_noradiation_growth_compute(
   pvec_growth[phg->index_fg_dg] = (1.-3.*f/5.)*pow(phg->a_ini,-3.*f/5.);
 
   /** - perform the integration */
-  class_call(generic_evolver(hmcode_growth_derivs,
-                             phg->a_ini,
-                             phg->a_final,
-                             pvec_growth,
-                             used_in_output,
-                             phg->fg_size,
-                             phg,
-                             tol_hmcode_growth_integration,
-                             phg->smallest_allowed_variation,
-                             NULL,
-                             1.,
-                             phg->a_table,
-                             phg->a_size,
-                             hmcode_growth_sources,
-                             NULL,
-                             phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(generic_evolver(hmcode_growth_derivs,
+                                    phg->a_ini,
+                                    phg->a_final,
+                                    pvec_growth,
+                                    used_in_output,
+                                    phg->fg_size,
+                                    phg,
+                                    tol_hmcode_growth_integration,
+                                    phg->smallest_allowed_variation,
+                                    NULL,
+                                    1.,
+                                    phg->a_table,
+                                    phg->a_size,
+                                    hmcode_growth_sources,
+                                    NULL,
+                                    phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
-  class_call(array_spline_table_line_to_line(
-                                             phg->a_table,
-                                             phg->a_size,
-                                             phg->growth_table,
-                                             phg->gt_size,
-                                             phg->index_gt_g,
-                                             phg->index_gt_ddg,
-                                             _SPLINE_EST_DERIV_,
-                                             phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(array_spline_table_line_to_line(
+                                                    phg->a_table,
+                                                    phg->a_size,
+                                                    phg->growth_table,
+                                                    phg->gt_size,
+                                                    phg->index_gt_g,
+                                                    phg->index_gt_ddg,
+                                                    _SPLINE_EST_DERIV_,
+                                                    phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
-  class_call(array_integrate_spline_table_line_to_line(
-                                                       phg->a_table,
-                                                       phg->a_size,
-                                                       phg->growth_table,
-                                                       phg->gt_size,
-                                                       phg->index_gt_g,
-                                                       phg->index_gt_ddg,
-                                                       phg->index_gt_intg,
-                                                       phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(array_integrate_spline_table_line_to_line(
+                                                              phg->a_table,
+                                                              phg->a_size,
+                                                              phg->growth_table,
+                                                              phg->gt_size,
+                                                              phg->index_gt_g,
+                                                              phg->index_gt_ddg,
+                                                              phg->index_gt_intg,
+                                                              phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
-  class_call(array_spline_table_line_to_line(
-                                             phg->a_table,
-                                             phg->a_size,
-                                             phg->growth_table,
-                                             phg->gt_size,
-                                             phg->index_gt_intg,
-                                             phg->index_gt_ddintg,
-                                             _SPLINE_EST_DERIV_,
-                                             phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(array_spline_table_line_to_line(
+                                                    phg->a_table,
+                                                    phg->a_size,
+                                                    phg->growth_table,
+                                                    phg->gt_size,
+                                                    phg->index_gt_intg,
+                                                    phg->index_gt_ddintg,
+                                                    _SPLINE_EST_DERIV_,
+                                                    phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
-  class_call(array_spline_table_line_to_line(
-                                             phg->a_table,
-                                             phg->a_size,
-                                             phg->growth_table,
-                                             phg->gt_size,
-                                             phg->index_gt_Omnorad,
-                                             phg->index_gt_ddOmnorad,
-                                             _SPLINE_EST_DERIV_,
-                                             phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(array_spline_table_line_to_line(
+                                                    phg->a_table,
+                                                    phg->a_size,
+                                                    phg->growth_table,
+                                                    phg->gt_size,
+                                                    phg->index_gt_Omnorad,
+                                                    phg->index_gt_ddOmnorad,
+                                                    _SPLINE_EST_DERIV_,
+                                                    phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
   for(i=0;i<phg->a_size;++i){
     phg->normgrowth_table[i] /= phg->normgrowth_table[phg->a_size-1];
     //printf("%i - %.10e %.10e \n",i,phg->a_table[i],phg->normgrowth_table[i]);
   }
 
-  class_call(array_spline_table_columns(
-                                        phg->a_table,
-                                        phg->a_size,
-                                        phg->normgrowth_table,
-                                        1,
-                                        phg->ddnormgrowth_table,
-                                        _SPLINE_EST_DERIV_,
-                                        phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(array_spline_table_columns(
+                                               phg->a_table,
+                                               phg->a_size,
+                                               phg->normgrowth_table,
+                                               1,
+                                               phg->ddnormgrowth_table,
+                                               _SPLINE_EST_DERIV_,
+                                               phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
-  class_call(array_spline_table_columns(
-                                        phg->normgrowth_table,
-                                        phg->a_size,
-                                        phg->a_table,
-                                        1,
-                                        phg->dda_table,
-                                        _SPLINE_EST_DERIV_,
-                                        phg->error_message),
-             phg->error_message,
-             phg->error_message);
+  class_call_except(array_spline_table_columns(
+                                               phg->normgrowth_table,
+                                               phg->a_size,
+                                               phg->a_table,
+                                               1,
+                                               phg->dda_table,
+                                               _SPLINE_EST_DERIV_,
+                                               phg->error_message),
+                    phg->error_message,
+                    phg->error_message,
+                    free(pvec_growth);free(used_in_output));
 
   for(i=0;i<phg->a_size;++i){
     //printf("%i - %.10e %.10e %.10e \n",i,phg->a_table[i],phg->ddnormgrowth_table[i],phg->dda_table[i]);

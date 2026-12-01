@@ -63,6 +63,7 @@ extern "C" {
   int uninitialize_jacobian(struct jacobian *jac);
   int initialize_numjac_workspace(struct numjac_workspace * nj_ws,int neq, ErrorMsg error_message);
   int uninitialize_numjac_workspace(struct numjac_workspace * nj_ws);
+  int evolver_ndf15_free(void * buffer, struct jacobian * jac, struct numjac_workspace * nj_ws, ErrorMsg error_message);
   int calc_C(struct jacobian *jac);
   int interp_from_dif(double tinterp,double tnew,double *ynew,double h,double **dif,int k, double *yinterp,
 		      double *ypinterp, double *yppinterp, int* index, int neq, int output);

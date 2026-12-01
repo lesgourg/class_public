@@ -568,6 +568,16 @@ extern "C" {
 
   int thermodynamics_workspace_free(struct thermodynamics* pth, struct thermo_workspace * ptw);
 
+  int thermodynamics_free_after_error(struct thermodynamics * pth,
+                                      struct thermo_workspace * ptw,
+                                      double * pvecback,
+                                      int free_injection);
+
+  int thermodynamics_solve_free(struct thermodynamics * pth,
+                                double * interval_limit,
+                                double * mz_output,
+                                struct thermo_workspace * ptw);
+
   int thermodynamics_vector_init(struct precision * ppr,
                                  struct background * pba,
                                  struct thermodynamics * pth,
