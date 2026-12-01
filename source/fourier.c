@@ -1250,6 +1250,59 @@ int fourier_k_nl_at_z(
 }
 
 /**
+ * Free what fourier_init() has allocated when it fails after fourier_indices(): the tables
+ * (pfo->is_allocated is still false, so the caller does not call fourier_free()), and the
+ * temporary arrays and the HMcode workspace of the non-linear step, if they exist yet.
+ *
+ * @param pfo                        Input: pointer to fourier structure
+ * @param pk_nl                      Input: temporary array (or NULL)
+ * @param lnpk_l                     Input: temporary array (or NULL)
+ * @param ddlnpk_l                   Input: temporary array (or NULL)
+ * @param phw                        Input: pointer to HMcode workspace
+ * @param hmcode_workspace_allocated Input: whether hmcode_workspace_init() has run
+ * @param hmcode_growth_allocated    Input: whether hmcode_noradiation_growth_init() has run
+ * @return the error status
+ */
+
+int fourier_free_after_error(
+                             struct fourier * pfo,
+                             double ** pk_nl,
+                             double ** lnpk_l,
+                             double ** ddlnpk_l,
+                             struct hmcode_workspace * phw,
+                             short hmcode_workspace_allocated,
+                             short hmcode_growth_allocated
+                             ) {
+  int index_pk;
+
+  if (pk_nl != NULL) {
+    for (index_pk=0; index_pk<pfo->pk_size; index_pk++){
+      free(pk_nl[index_pk]);
+      free(lnpk_l[index_pk]);
+      free(ddlnpk_l[index_pk]);
+    }
+    free(pk_nl);
+    free(lnpk_l);
+    free(ddlnpk_l);
+  }
+  if (hmcode_growth_allocated == _TRUE_) {
+    class_call(hmcode_noradiation_growth_free(pfo,phw),
+               pfo->error_message,
+               pfo->error_message);
+  }
+  if (hmcode_workspace_allocated == _TRUE_) {
+    class_call(hmcode_workspace_free(pfo,phw),
+               pfo->error_message,
+               pfo->error_message);
+  }
+  class_call(fourier_free(pfo),
+             pfo->error_message,
+             pfo->error_message);
+
+  return _SUCCESS_;
+}
+
+/**
  * Initialize the fourier structure, and in particular the
  * nl_corr_density and k_nl interpolation tables.
  *
@@ -1278,9 +1331,9 @@ int fourier_init(
   int index_tau_late;
   int index_pk;
 
-  double **pk_nl;
-  double **lnpk_l;
-  double **ddlnpk_l;
+  double **pk_nl = NULL;
+  double **lnpk_l = NULL;
+  double **ddlnpk_l = NULL;
 
   short nl_corr_not_computable_at_this_k = _FALSE_;
 
@@ -1291,6 +1344,8 @@ int fourier_init(
 
   struct hmcode_workspace hw;
   struct hmcode_workspace * phw;
+  short hmcode_workspace_allocated = _FALSE_;
+  short hmcode_growth_allocated = _FALSE_;
 
   /** - Do we want to compute P(k,z)? Propagate the flag has_pk_matter
       from the perturbations structure to the fourier structure */
@@ -1367,17 +1422,18 @@ int fourier_init(
 
       /** --> get the linear power spectrum for this time and this type */
 
-      class_call(fourier_pk_linear(pba,
-                                   ppt,
-                                   ppm,
-                                   pfo,
-                                   index_pk,
-                                   index_tau_sources,
-                                   pfo->k_size,
-                                   &(pfo->ln_pk_l[index_pk][index_tau * pfo->k_size]),
-                                   &(pfo->ln_pk_ic_l[index_pk][index_tau * pfo->k_size * pfo->ic_ic_size])),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(fourier_pk_linear(pba,
+                                          ppt,
+                                          ppm,
+                                          pfo,
+                                          index_pk,
+                                          index_tau_sources,
+                                          pfo->k_size,
+                                          &(pfo->ln_pk_l[index_pk][index_tau * pfo->k_size]),
+                                          &(pfo->ln_pk_ic_l[index_pk][index_tau * pfo->k_size * pfo->ic_ic_size])),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
       /** --> one more call to get the linear power spectrum
           extrapolated up to very large k, for this time and type,
@@ -1385,19 +1441,20 @@ int fourier_init(
           conditions. Result stored in ln_pk_l_extra (different
           from non-extrapolated ln_pk_l) */
 
-      class_call(fourier_pk_linear(
-                                   pba,
-                                   ppt,
-                                   ppm,
-                                   pfo,
-                                   index_pk,
-                                   index_tau_sources,
-                                   pfo->k_size_extra,
-                                   &(pfo->ln_pk_l_extra[index_pk][index_tau * pfo->k_size_extra]),
-                                   NULL
-                                   ),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(fourier_pk_linear(
+                                          pba,
+                                          ppt,
+                                          ppm,
+                                          pfo,
+                                          index_pk,
+                                          index_tau_sources,
+                                          pfo->k_size_extra,
+                                          &(pfo->ln_pk_l_extra[index_pk][index_tau * pfo->k_size_extra]),
+                                          NULL
+                                          ),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
     }
   }
@@ -1409,35 +1466,38 @@ int fourier_init(
   if (pfo->ln_tau_size > 1) {
     for (index_pk=0; index_pk<pfo->pk_size; index_pk++) {
 
-      class_call(array_spline_table_lines(pfo->ln_tau,
-                                          pfo->ln_tau_size,
-                                          pfo->ln_pk_l[index_pk],
-                                          pfo->k_size,
-                                          pfo->ddln_pk_l[index_pk],
-                                          _SPLINE_EST_DERIV_,
-                                          pfo->error_message),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(array_spline_table_lines(pfo->ln_tau,
+                                                 pfo->ln_tau_size,
+                                                 pfo->ln_pk_l[index_pk],
+                                                 pfo->k_size,
+                                                 pfo->ddln_pk_l[index_pk],
+                                                 _SPLINE_EST_DERIV_,
+                                                 pfo->error_message),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
-      class_call(array_spline_table_lines(pfo->ln_tau,
-                                          pfo->ln_tau_size,
-                                          pfo->ln_pk_ic_l[index_pk],
-                                          pfo->k_size*pfo->ic_ic_size,
-                                          pfo->ddln_pk_ic_l[index_pk],
-                                          _SPLINE_EST_DERIV_,
-                                          pfo->error_message),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(array_spline_table_lines(pfo->ln_tau,
+                                                 pfo->ln_tau_size,
+                                                 pfo->ln_pk_ic_l[index_pk],
+                                                 pfo->k_size*pfo->ic_ic_size,
+                                                 pfo->ddln_pk_ic_l[index_pk],
+                                                 _SPLINE_EST_DERIV_,
+                                                 pfo->error_message),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
-      class_call(array_spline_table_lines(pfo->ln_tau,
-                                          pfo->ln_tau_size,
-                                          pfo->ln_pk_l_extra[index_pk],
-                                          pfo->k_size_extra,
-                                          pfo->ddln_pk_l_extra[index_pk],
-                                          _SPLINE_EST_DERIV_,
-                                          pfo->error_message),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(array_spline_table_lines(pfo->ln_tau,
+                                                 pfo->ln_tau_size,
+                                                 pfo->ln_pk_l_extra[index_pk],
+                                                 pfo->k_size_extra,
+                                                 pfo->ddln_pk_l_extra[index_pk],
+                                                 _SPLINE_EST_DERIV_,
+                                                 pfo->error_message),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
     }
   }
 
@@ -1445,9 +1505,10 @@ int fourier_init(
 
   if (pfo->has_pk_analytic_nowiggle == _TRUE_) {
 
-    class_call(fourier_pk_analytic_nowiggle(ppr,pba,ppm,pfo),
-               pfo->error_message,
-               pfo->error_message);
+    class_call_except(fourier_pk_analytic_nowiggle(ppr,pba,ppm,pfo),
+                      pfo->error_message,
+                      pfo->error_message,
+                      fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
   }
 
   /** - get the dewiggled power spectrum at each time in ln_tau */
@@ -1456,9 +1517,10 @@ int fourier_init(
     if (pfo->fourier_verbose > 2)
       printf("Computing nowiggle power spectra.\n");
 
-    class_call(fourier_wnw_split(ppr,pba,ppm,pfo),
-               pfo->error_message,
-               pfo->error_message);
+    class_call_except(fourier_wnw_split(ppr,pba,ppm,pfo),
+                      pfo->error_message,
+                      pfo->error_message,
+                      fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
   }
 
   /** - compute and store sigma8 (variance of density fluctuations in
@@ -1467,16 +1529,17 @@ int fourier_init(
 
   for (index_pk=0; index_pk<pfo->pk_size; index_pk++) {
 
-    class_call(fourier_sigmas_at_z(ppr,
-                                   pba,
-                                   pfo,
-                                   8./pba->h,
-                                   0.,
-                                   index_pk,
-                                   out_sigma,
-                                   &(pfo->sigma8[index_pk])),
-               pfo->error_message,
-               pfo->error_message);
+    class_call_except(fourier_sigmas_at_z(ppr,
+                                          pba,
+                                          pfo,
+                                          8./pba->h,
+                                          0.,
+                                          index_pk,
+                                          out_sigma,
+                                          &(pfo->sigma8[index_pk])),
+                      pfo->error_message,
+                      pfo->error_message,
+                      fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
   }
 
   if (pfo->fourier_verbose>0) {
@@ -1536,21 +1599,27 @@ int fourier_init(
 
       phw = &hw;
 
-      class_call(hmcode_workspace_init(ppr,pba,pfo,phw),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(hmcode_workspace_init(ppr,pba,pfo,phw),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
+      hmcode_workspace_allocated = _TRUE_;
 
-      class_call(hmcode_noradiation_growth_init(ppr,pba,pfo,phw),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(hmcode_noradiation_growth_init(ppr,pba,pfo,phw),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
+      hmcode_growth_allocated = _TRUE_;
 
-      class_call(hmcode_dark_energy_correction(ppr,pba,pfo,phw),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(hmcode_dark_energy_correction(ppr,pba,pfo,phw),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
-      class_call(hmcode_baryonic_feedback(pfo),
-                 pfo->error_message,
-                 pfo->error_message);
+      class_call_except(hmcode_baryonic_feedback(pfo),
+                        pfo->error_message,
+                        pfo->error_message,
+                        fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
     }
 
@@ -1602,46 +1671,49 @@ int fourier_init(
              not use the results stored in pfo->ln_pk_l_extra, because
              here we investigate different values of tau than when
              storing pfo->ln_pk_l, pfo->ln_pk_l_extra, ... */
-          class_call(fourier_pk_linear(pba,
-                                       ppt,
-                                       ppm,
-                                       pfo,
-                                       index_pk,
-                                       index_tau,
-                                       pfo->k_size_extra,
-                                       lnpk_l[index_pk],
-                                       NULL),
-                     pfo->error_message,
-                     pfo->error_message);
+          class_call_except(fourier_pk_linear(pba,
+                                              ppt,
+                                              ppm,
+                                              pfo,
+                                              index_pk,
+                                              index_tau,
+                                              pfo->k_size_extra,
+                                              lnpk_l[index_pk],
+                                              NULL),
+                            pfo->error_message,
+                            pfo->error_message,
+                            fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
           /* spline P_L(k) at this time along k */
-          class_call(array_spline_table_columns(pfo->ln_k,
-                                                pfo->k_size_extra,
-                                                lnpk_l[index_pk],
-                                                1,
-                                                ddlnpk_l[index_pk],
-                                                _SPLINE_NATURAL_,
-                                                pfo->error_message),
-                     pfo->error_message,
-                     pfo->error_message);
+          class_call_except(array_spline_table_columns(pfo->ln_k,
+                                                       pfo->k_size_extra,
+                                                       lnpk_l[index_pk],
+                                                       1,
+                                                       ddlnpk_l[index_pk],
+                                                       _SPLINE_NATURAL_,
+                                                       pfo->error_message),
+                            pfo->error_message,
+                            pfo->error_message,
+                            fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
           /* get P_NL(k) at this time with Halofit */
           if (pfo->method == nl_halofit) {
 
-            class_call(halofit(ppr,
-                               pba,
-                               ppt,
-                               ppm,
-                               pfo,
-                               index_pk,
-                               pfo->tau[index_tau],
-                               pk_nl[index_pk],
-                               lnpk_l[index_pk],
-                               ddlnpk_l[index_pk],
-                               &(pfo->k_nl[index_pk][index_tau]),
-                               &nl_corr_not_computable_at_this_k),
-                       pfo->error_message,
-                       pfo->error_message);
+            class_call_except(halofit(ppr,
+                                      pba,
+                                      ppt,
+                                      ppm,
+                                      pfo,
+                                      index_pk,
+                                      pfo->tau[index_tau],
+                                      pk_nl[index_pk],
+                                      lnpk_l[index_pk],
+                                      ddlnpk_l[index_pk],
+                                      &(pfo->k_nl[index_pk][index_tau]),
+                                      &nl_corr_not_computable_at_this_k),
+                              pfo->error_message,
+                              pfo->error_message,
+                              fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
           }
 
@@ -1649,34 +1721,36 @@ int fourier_init(
           else if (pfo->method == nl_HMcode) {
 
             /* (preliminary step: fill table of sigma(R) */
-            class_call(hmcode_fill_sigtab(ppr,
-                                          pba,
-                                          ppt,
-                                          ppm,
-                                          pfo,
-                                          index_tau,
-                                          index_pk,
-                                          lnpk_l,
-                                          ddlnpk_l,
-                                          phw),
-                       pfo->error_message, pfo->error_message);
+            class_call_except(hmcode_fill_sigtab(ppr,
+                                                 pba,
+                                                 ppt,
+                                                 ppm,
+                                                 pfo,
+                                                 index_tau,
+                                                 index_pk,
+                                                 lnpk_l,
+                                                 ddlnpk_l,
+                                                 phw),
+                              pfo->error_message, pfo->error_message,
+                              fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
 
-            class_call(hmcode(ppr,
-                              pba,
-                              ppt,
-                              ppm,
-                              pfo,
-                              index_pk,
-                              index_tau,
-                              pfo->tau[index_tau],
-                              pk_nl[index_pk],
-                              lnpk_l,
-                              ddlnpk_l,
-                              &(pfo->k_nl[index_pk][index_tau]),
-                              &nl_corr_not_computable_at_this_k,
-                              phw),
-                       pfo->error_message,
-                       pfo->error_message);
+            class_call_except(hmcode(ppr,
+                                     pba,
+                                     ppt,
+                                     ppm,
+                                     pfo,
+                                     index_pk,
+                                     index_tau,
+                                     pfo->tau[index_tau],
+                                     pk_nl[index_pk],
+                                     lnpk_l,
+                                     ddlnpk_l,
+                                     &(pfo->k_nl[index_pk][index_tau]),
+                                     &nl_corr_not_computable_at_this_k,
+                                     phw),
+                              pfo->error_message,
+                              pfo->error_message,
+                              fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
           }
           else {
             class_stop(pfo->error_message,"nonlinear method not recognized.");
@@ -1718,9 +1792,10 @@ int fourier_init(
             /* send a warning to inform user about the corresponding value of redshift */
             if (pfo->fourier_verbose > 0) {
               class_alloc(pvecback,pba->bg_size*sizeof(double),pfo->error_message);
-              class_call(background_at_tau(pba,pfo->tau[index_tau],short_info,inter_normal,&last_index,pvecback),
-                         pba->error_message,
-                         pfo->error_message);
+              class_call_except(background_at_tau(pba,pfo->tau[index_tau],short_info,inter_normal,&last_index,pvecback),
+                                pba->error_message,
+                                pfo->error_message,
+                                free(pvecback);fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
               a = pvecback[pba->index_bg_a];
               /* redshift (remeber that a in the code stands for (a/a_0)) */
               z = 1./a-1.;
@@ -1730,7 +1805,7 @@ int fourier_init(
               free(pvecback);
             }
 
-            class_test(pfo->ln_tau_size_nl >1 && pfo->ln_tau_size_nl< 3, pfo->error_message, "Not enough redshifts had a non-linear correction computed, so spline-interpolation of the non-linear correction is impossible. Increase P_k_max_h/Mpc or P_k_max_1/Mpc or fourier_min_k_max.");
+            class_test_except(pfo->ln_tau_size_nl >1 && pfo->ln_tau_size_nl< 3, pfo->error_message, fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated), "Not enough redshifts had a non-linear correction computed, so spline-interpolation of the non-linear correction is impossible. Increase P_k_max_h/Mpc or P_k_max_1/Mpc or fourier_min_k_max.");
           }
         }
 
@@ -1753,15 +1828,16 @@ int fourier_init(
     if (pfo->ln_tau_size_nl > 1) {
       for (index_pk=0; index_pk<pfo->pk_size; index_pk++) {
 
-        class_call(array_spline_table_lines(pfo->ln_tau+(pfo->ln_tau_size-pfo->ln_tau_size_nl),
-                                            pfo->ln_tau_size_nl,
-                                            pfo->ln_pk_nl[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*pfo->k_size,
-                                            pfo->k_size,
-                                            pfo->ddln_pk_nl[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*pfo->k_size,
-                                            _SPLINE_EST_DERIV_,
-                                            pfo->error_message),
-                   pfo->error_message,
-                   pfo->error_message);
+        class_call_except(array_spline_table_lines(pfo->ln_tau+(pfo->ln_tau_size-pfo->ln_tau_size_nl),
+                                                   pfo->ln_tau_size_nl,
+                                                   pfo->ln_pk_nl[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*pfo->k_size,
+                                                   pfo->k_size,
+                                                   pfo->ddln_pk_nl[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*pfo->k_size,
+                                                   _SPLINE_EST_DERIV_,
+                                                   pfo->error_message),
+                          pfo->error_message,
+                          pfo->error_message,
+                          fourier_free_after_error(pfo,pk_nl,lnpk_l,ddlnpk_l,&hw,hmcode_workspace_allocated,hmcode_growth_allocated));
       }
     }
 

@@ -362,6 +362,18 @@ extern "C" {
                    struct fourier *pfo
                    );
 
+  struct hmcode_workspace;
+
+  int fourier_free_after_error(
+                               struct fourier * pfo,
+                               double ** pk_nl,
+                               double ** lnpk_l,
+                               double ** ddlnpk_l,
+                               struct hmcode_workspace * phw,
+                               short hmcode_workspace_allocated,
+                               short hmcode_growth_allocated
+                               );
+
   int fourier_indices(
                       struct precision *ppr,
                       struct background *pba,

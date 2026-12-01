@@ -43,6 +43,20 @@ for (std::future<int>& future : future_output) {  \
 }                                                 \
 future_output.clear();
 
+// As class_finish_parallel(), but if a job failed, run list_of_commands (e.g. to free memory) before
+// returning _FAILURE_. It waits for every job first: the others may still be writing into that memory.
+#define class_finish_parallel_except(list_of_commands) {   \
+  int any_job_failed = _FALSE_;                             \
+  for (std::future<int>& future : future_output) {          \
+    if(future.get()!=_SUCCESS_) any_job_failed = _TRUE_;    \
+  }                                                         \
+  future_output.clear();                                    \
+  if (any_job_failed == _TRUE_) {                           \
+    list_of_commands;                                       \
+    return _FAILURE_;                                       \
+  }                                                         \
+}
+
 //
 //  thread_pool.h
 //  ppCLASS
@@ -54,11 +68,13 @@ future_output.clear();
 #define THREAD_POOL_H
 #include <atomic>
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <future>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 

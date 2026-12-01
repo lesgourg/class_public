@@ -87,6 +87,7 @@ import unittest
 
 from classy import Class
 from classy import CosmoSevereError
+from classy import CosmoComputationError
 from math import log10
 from matplotlib.offsetbox import AnchoredText
 from nose.plugins.attrib import attr
@@ -471,6 +472,42 @@ class TestClass(unittest.TestCase):
                 assert status, 'Reference comparison failed in Newtonian gauge!'
 
     @parameterized.expand([
+        ('lambda_0p3_guess_below', 0.3, 1.e-9),
+        ('lambda_1_guess_below', 1.0, 1.e-9),
+        ('lambda_1p5_guess_below', 1.5, 1.e-9),
+        ('lambda_1p5_guess_close', 1.5, 1.e-7),
+    ])
+    @attr('test_scenario')
+    def test_scf_amplitude_shooting(self, name, slope, guess):
+        """Check that shooting for the amplitude A of V = exp(-lambda phi) [phi^100 + A] reaches Omega_scf, so that H(z=0) = H0"""
+        # The root is A ~ 1e-7, while the user's guess with dxdy = 1 brackets it in [guess, ~1]
+        self.cosmo.set({'h': 0.67, 'Omega_scf': 0.69, 'attractor_ic_scf': 'no', 'scf_tuning_index': 2,
+                        'scf_parameters': '%g, 100., %g, 0., 0., 0.' % (slope, guess)})
+        self.cosmo.compute(level=['background'])
+        H0 = self.cosmo.h()*1.e5/2.99792458e8
+        background = self.cosmo.get_background()
+        self.assertLess(abs(background['(.)rho_scf'][-1]/H0**2/0.69-1.), COMPARE_SHOOTING_RELATIVE_ERROR)
+        self.assertLess(abs(self.cosmo.Hubble(0)/H0-1.), COMPARE_SHOOTING_RELATIVE_ERROR)
+
+    @attr('test_scenario')
+    def test_failed_shooting_is_a_computation_error(self):
+        """Check that a theta_s that cannot be reached raises CosmoComputationError, also when the input is read again with the unknown of the failed shooting"""
+        # Omega_m and omega_b are converted with h: a failed shooting must not hand over h = 0
+        self.cosmo.set({'100*theta_s': 5., 'Omega_m': 0.3, 'omega_b': 0.022})
+        with self.assertRaises(CosmoComputationError):
+            self.cosmo.compute(level=['background'])
+
+    @attr('test_scenario')
+    def test_numjac_nan_column(self):
+        """Check that derivatives that are NaN in every component stop the stiff integrator with an error, not a segmentation fault"""
+        # V = exp(-lambda phi) [(phi - B)^alpha + A] is NaN for phi < B when alpha = 0.5: phi starts at 0 < B = 1
+        self.cosmo.set({'Omega_scf': 0.69, 'attractor_ic_scf': 'no', 'scf_tuning_index': 2,
+                        'scf_parameters': '0., 0.5, 1e-7, 1., 0., 0.'})
+        with self.assertRaises(CosmoComputationError) as context:
+            self.cosmo.compute(level=['background'])
+        self.assertIn('numerical jacobian is NaN in every row', str(context.exception))
+
+    @parameterized.expand([
         ('ragged_columns', '0.0 1.0 0.0\n0.5 2.0 1.0\n1.0 0.0\n'),
         ('decreasing_z', '0.0 1.0\n0.5 2.0\n0.4 0.0\n'),
         ('negative_dNdz', '0.0 1.0\n0.5 -2.0\n1.0 0.0\n'),
@@ -519,6 +556,69 @@ class TestClass(unittest.TestCase):
         self.cosmo_newt.compute()
         tt_1000 = self.cosmo_newt.raw_cl(200)['tt'][2:]
         self.assertLess(np.max(np.abs(tt_200/tt_1000-1.)), 1.e-3)
+
+    @attr('test_scenario')
+    def test_evolver_choice(self):
+        """Check that decaying dark matter gets the evolver ndf15 and LambdaCDM rkdp45, whatever the same Class object computed before"""
+        lcdm = {'output': 'mPk', 'P_k_max_1/Mpc': 2}
+        dcdm = dict(lcdm, Omega_dcdmdr=0.05, Gamma_dcdm=100.)
+        # Decaying dark matter in a new Class object: the default must be ndf15 (evolver = 1)
+        self.cosmo.set(dcdm)
+        self.cosmo.compute()
+        self.cosmo_newt.set(dict(dcdm, evolver=1))
+        self.cosmo_newt.compute()
+        self.assertLess(abs(self.cosmo.sigma8()/self.cosmo_newt.sigma8()-1.), 1.e-7)
+        # LambdaCDM in the Class object that computed decaying dark matter: the default must be rkdp45 (evolver = 2)
+        self.cosmo.struct_cleanup()
+        self.cosmo.empty()
+        self.cosmo.set(lcdm)
+        self.cosmo.compute()
+        self.cosmo_newt.struct_cleanup()
+        self.cosmo_newt.empty()
+        self.cosmo_newt.set(dict(lcdm, evolver=2))
+        self.cosmo_newt.compute()
+        self.assertLess(abs(self.cosmo.sigma8()/self.cosmo_newt.sigma8()-1.), 1.e-7)
+
+    @parameterized.expand([
+        ('optimal', 'optimal'),
+        ('tam', 'tam'),
+    ])
+    @attr('test_scenario')
+    def test_tensors_in_closed_universe(self, name, hierarchy):
+        """Check that tensor modes run in a closed universe, where q_max is below the flat approximation"""
+        self.cosmo.set({'output': 'tCl pCl', 'modes': 't', 'r': 0.1, 'l_max_tensors': 600,
+                        'Omega_k': -0.01, 'hierarchy': hierarchy})
+        self.cosmo.compute()
+        cl = self.cosmo.raw_cl()
+        for spectrum in ['tt', 'ee', 'bb']:
+            self.assertTrue(np.all(np.isfinite(cl[spectrum][2:])))
+            self.assertTrue(np.all(cl[spectrum][2:] > 0.))
+
+    @parameterized.expand([
+        ('iso_optimal', {'ic_v': 'iso'}),
+        ('oct_optimal', {'ic_v': 'oct'}),
+        ('iso_tam', {'ic_v': 'iso', 'hierarchy': 'tam'}),
+        ('oct_tam', {'ic_v': 'oct', 'hierarchy': 'tam'}),
+        ('oct_tam_open', {'ic_v': 'oct', 'hierarchy': 'tam', 'Omega_k': 0.05}),
+        ('oct_tam_closed', {'ic_v': 'oct', 'hierarchy': 'tam', 'Omega_k': -0.05}),
+        # Both gauges must use the same momentum bins of the ncdm
+        ('oct_ncdm_exact', {'ic_v': 'oct', 'N_ur': 2.0328, 'N_ncdm': 1, 'm_ncdm': 0.5,
+                            'vector_method': 'exact',
+                            'tol_ncdm_synchronous': 1.e-5, 'tol_ncdm_newtonian': 1.e-5}),
+    ])
+    @attr('test_scenario')
+    def test_vector_gauge_invariance(self, name, settings):
+        """Check that the vector C_l are the same in the synchronous and the Newtonian gauge"""
+        settings = dict(settings, output='tCl pCl', modes='v')
+        self.cosmo.set(dict(settings, gauge='synchronous'))
+        self.cosmo.compute()
+        self.cosmo_newt.set(dict(settings, gauge='newtonian'))
+        self.cosmo_newt.compute()
+        cl_sync = self.cosmo.raw_cl()
+        cl_newt = self.cosmo_newt.raw_cl()
+        for spectrum in ['tt', 'ee', 'bb']:
+            self.assertLess(np.max(np.abs(cl_newt[spectrum][2:]/cl_sync[spectrum][2:]-1.)),
+                            COMPARE_CL_RELATIVE_ERROR, spectrum)
 
     def has_incompatible_input(self):
 

@@ -1044,16 +1044,17 @@ int perturbations_init(
                      ppt->error_message,
                      ppt->error_message);
 
-          class_call(perturbations_solve(ppr,
-                                         pba,
-                                         pth,
-                                         ppt,
-                                         index_md,
-                                         index_ic,
-                                         index_k,
-                                         &pw),
-                     ppt->error_message,
-                     ppt->error_message);
+          class_call_except(perturbations_solve(ppr,
+                                                pba,
+                                                pth,
+                                                ppt,
+                                                index_md,
+                                                index_ic,
+                                                index_k,
+                                                &pw),
+                            ppt->error_message,
+                            ppt->error_message,
+                            perturbations_workspace_free(ppt,index_md,&pw));
 
           class_call(perturbations_workspace_free(ppt,index_md,&pw),
                      ppt->error_message,
@@ -1068,7 +1069,8 @@ int perturbations_init(
 
   } /* end loop over modes */
 
-  class_finish_parallel();
+  /* if a wavenumber failed, free the tables: ppt->is_allocated is still false, so the caller will not */
+  class_finish_parallel_except(perturbations_free_noinput(ppt));
 
 
   /** - spline the source array with respect to the time variable */
@@ -1102,7 +1104,7 @@ int perturbations_init(
 
     } /* end of loop over mode */
 
-    class_finish_parallel();
+    class_finish_parallel_except(perturbations_free_noinput(ppt));
   }
 
   ppt->is_allocated = _TRUE_;
@@ -1143,10 +1145,29 @@ int perturbations_free(
                        struct perturbations * ppt
                        ) {
 
+  perturbations_free_input(ppt);
+
+  perturbations_free_noinput(ppt);
+
+  ppt->is_allocated = _FALSE_;
+  return _SUCCESS_;
+
+}
+
+/**
+ * Free only the memory allocated by perturbations_init(), not the input arrays
+ * freed by perturbations_free_input()
+ *
+ * @param ppt Input: perturbation structure to be freed
+ * @return the error status
+ */
+
+int perturbations_free_noinput(
+                               struct perturbations * ppt
+                               ) {
+
   int index_md,index_ic,index_tp;
   int filenum;
-
-  perturbations_free_input(ppt);
 
   if (ppt->has_perturbations == _TRUE_) {
 
@@ -1208,7 +1229,6 @@ int perturbations_free(
 
   }
 
-  ppt->is_allocated = _FALSE_;
   return _SUCCESS_;
 
 }
@@ -2871,6 +2891,45 @@ int perturbations_workspace_free (
 }
 
 /**
+ * Free the local arrays of perturbations_solve() and the current vector of perturbations, on its error returns.
+ *
+ * @param ppt                Input: pointer to perturbation structure
+ * @param interval_number_of Input: number of intervals of each approximation (or NULL)
+ * @param interval_limit     Input: limits of the intervals (or NULL)
+ * @param interval_approx    Input: approximation scheme in each interval (or NULL)
+ * @param interval_number    Input: number of intervals
+ * @param ppw                Input: perturbation workspace
+ * @return the error status
+ */
+
+int perturbations_solve_free(
+                             struct perturbations * ppt,
+                             int * interval_number_of,
+                             double * interval_limit,
+                             int ** interval_approx,
+                             int interval_number,
+                             struct perturbations_workspace * ppw
+                             ) {
+  int index_interval;
+
+  free(interval_number_of);
+  free(interval_limit);
+  if (interval_approx != NULL) {
+    for (index_interval=0; index_interval<interval_number; index_interval++)
+      free(interval_approx[index_interval]);
+    free(interval_approx);
+  }
+  if (ppw->pv != NULL) {
+    class_call(perturbations_vector_free(ppw->pv),
+               ppt->error_message,
+               ppt->error_message);
+    ppw->pv = NULL;
+  }
+
+  return _SUCCESS_;
+}
+
+/**
  * Solve the perturbation evolution for a given mode, initial
  * condition and wavenumber, and compute the corresponding source
  * functions.
@@ -2931,19 +2990,19 @@ int perturbations_solve(
   double k;
 
   /* number of time intervals where the approximation scheme is uniform */
-  int interval_number;
+  int interval_number = 0;
 
   /* index running over such time intervals */
   int index_interval;
 
   /* number of time intervals where each particular approximation is uniform */
-  int * interval_number_of;
+  int * interval_number_of = NULL;
 
   /* edge of intervals where approximation scheme is uniform: tau_ini, tau_switch_1, ..., tau_end */
-  double * interval_limit;
+  double * interval_limit = NULL;
 
   /* array of approximation scheme within each interval: interval_approx[index_interval][index_ap] */
-  int ** interval_approx;
+  int ** interval_approx = NULL;
 
   /* index running over approximations */
   int index_ap;
@@ -2971,6 +3030,9 @@ int perturbations_solve(
   ppw->last_index_thermo=0;
   ppw->inter_mode = inter_normal;
 
+  /* the vector of perturbations is allocated by perturbations_vector_init() */
+  ppw->pv = NULL;
+
   /** - get wavenumber value */
   k = ppt->k[index_md][index_k];
 
@@ -2989,9 +3051,11 @@ int perturbations_solve(
   /* will be at least the first time in the background table */
   tau_lower = pba->tau_table[0];
 
+  /* long_info, as in the bisection below: the check on om*tau reads
+     Omega_m and rho_crit, which normal_info does not fill */
   class_call(background_at_tau(pba,
                                tau_lower,
-                               normal_info,
+                               long_info,
                                inter_normal,
                                &(ppw->last_index_back),
                                ppw->pvecback),
@@ -3141,19 +3205,20 @@ int perturbations_solve(
 
   ppw->inter_mode = inter_normal;
 
-  class_call(perturbations_find_approximation_number(ppr,
-                                                     pba,
-                                                     pth,
-                                                     ppt,
-                                                     index_md,
-                                                     k,
-                                                     ppw,
-                                                     tau,
-                                                     ppt->tau_sampling[tau_actual_size-1],
-                                                     &interval_number,
-                                                     interval_number_of),
-             ppt->error_message,
-             ppt->error_message);
+  class_call_except(perturbations_find_approximation_number(ppr,
+                                                            pba,
+                                                            pth,
+                                                            ppt,
+                                                            index_md,
+                                                            k,
+                                                            ppw,
+                                                            tau,
+                                                            ppt->tau_sampling[tau_actual_size-1],
+                                                            &interval_number,
+                                                            interval_number_of),
+                    ppt->error_message,
+                    ppt->error_message,
+                    perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
   class_alloc(interval_limit,(interval_number+1)*sizeof(double),ppt->error_message);
 
@@ -3162,24 +3227,26 @@ int perturbations_solve(
   for (index_interval=0; index_interval<interval_number; index_interval++)
     class_alloc(interval_approx[index_interval],ppw->ap_size*sizeof(int),ppt->error_message);
 
-  class_call(perturbations_find_approximation_switches(ppr,
-                                                       pba,
-                                                       pth,
-                                                       ppt,
-                                                       index_md,
-                                                       k,
-                                                       ppw,
-                                                       tau,
-                                                       ppt->tau_sampling[tau_actual_size-1],
-                                                       ppr->tol_tau_approx,
-                                                       interval_number,
-                                                       interval_number_of,
-                                                       interval_limit,
-                                                       interval_approx),
-             ppt->error_message,
-             ppt->error_message);
+  class_call_except(perturbations_find_approximation_switches(ppr,
+                                                              pba,
+                                                              pth,
+                                                              ppt,
+                                                              index_md,
+                                                              k,
+                                                              ppw,
+                                                              tau,
+                                                              ppt->tau_sampling[tau_actual_size-1],
+                                                              ppr->tol_tau_approx,
+                                                              interval_number,
+                                                              interval_number_of,
+                                                              interval_limit,
+                                                              interval_approx),
+                    ppt->error_message,
+                    ppt->error_message,
+                    perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
   free(interval_number_of);
+  interval_number_of = NULL;
 
   /** - fill the structure containing all fixed parameters, indices
       and workspaces needed by perturbations_derivs */
@@ -3232,13 +3299,14 @@ int perturbations_solve(
 
     /** compute free-streaming coefficients */
 
-    class_call(perturbations_update_streaming_coefficients(pba,
-						    ppt,
-						    index_md,
-						    k,
-						    ppw),
-	       ppt->error_message,
-	       ppt->error_message);
+    class_call_except(perturbations_update_streaming_coefficients(pba,
+                                                           ppt,
+                                                           index_md,
+                                                           k,
+                                                           ppw),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
     /** - --> (c) define the vector of perturbations to be integrated
         over. If the current interval starts from the initial time
@@ -3247,18 +3315,19 @@ int perturbations_solve(
         redistribute correctly the perturbations from the previous to
         the new vector of perturbations. */
 
-    class_call(perturbations_vector_init(ppr,
-                                         pba,
-                                         pth,
-                                         ppt,
-                                         index_md,
-                                         index_ic,
-                                         k,
-                                         interval_limit[index_interval],
-                                         ppw,
-                                         previous_approx),
-               ppt->error_message,
-               ppt->error_message);
+    class_call_except(perturbations_vector_init(ppr,
+                                                pba,
+                                                pth,
+                                                ppt,
+                                                index_md,
+                                                index_ic,
+                                                k,
+                                                interval_limit[index_interval],
+                                                ppw,
+                                                previous_approx),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
     /** - --> (d) integrate the perturbations over the current interval. */
 
@@ -3272,24 +3341,25 @@ int perturbations_solve(
       generic_evolver = evolver_ndf15;
     }
 
-    class_call(generic_evolver(perturbations_derivs,
-                               interval_limit[index_interval],
-                               interval_limit[index_interval+1],
-                               ppw->pv->y,
-                               ppw->pv->used_in_sources,
-                               ppw->pv->pt_size,
-                               &ppaw,
-                               ppr->tol_perturbations_integration,
-                               ppr->smallest_allowed_variation,
-                               perturbations_timescale,
-                               ppr->perturbations_integration_stepsize,
-                               ppt->tau_sampling,
-                               tau_actual_size,
-                               perturbations_sources,
-                               perhaps_print_variables,
-                               ppt->error_message),
-               ppt->error_message,
-               ppt->error_message);
+    class_call_except(generic_evolver(perturbations_derivs,
+                                      interval_limit[index_interval],
+                                      interval_limit[index_interval+1],
+                                      ppw->pv->y,
+                                      ppw->pv->used_in_sources,
+                                      ppw->pv->pt_size,
+                                      &ppaw,
+                                      ppr->tol_perturbations_integration,
+                                      ppr->smallest_allowed_variation,
+                                      perturbations_timescale,
+                                      ppr->perturbations_integration_stepsize,
+                                      ppt->tau_sampling,
+                                      tau_actual_size,
+                                      perturbations_sources,
+                                      perhaps_print_variables,
+                                      ppt->error_message),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
   }
 
@@ -5818,7 +5888,7 @@ int perturbations_initial_conditions(struct precision * ppr,
   double s2_squared, ssqrt3;
   /* For vector initial conditions */
   double Phi0,R_Hu,om,cH;
-  double V_init=0., theta_b=0., l1_ur=0., l2_ur=0., l4_ur=0.;
+  double V_init=0., theta_b=0., l1_ur=0., l2_ur=0., l4_ur=0., l1_ncdm;
   /* For tensor initial conditions */
   double k2, q2, h_corr_2;
 
@@ -6434,11 +6504,6 @@ int perturbations_initial_conditions(struct precision * ppr,
       l1_ur = -Phi0 * (5.*rho_r + 4.*rho_nu) / (4.*rho_nu);
       /* In TCA theta_b stands for the velocity (akak vorticity) of the fluid, hence 3.8 of 2410.03612. */
       theta_b = Phi0/(1.+R_Hu) * (5.*rho_r + 4.*rho_nu) / (4.*ppw->pvecback[pba->index_bg_rho_g]);
-      /* If not synchronous gauge we must add V to the velocities */
-      if (ppt->gauge == newtonian) {
-        l1_ur += V_init;
-        theta_b += V_init;
-      }
       /* Quadrupole of neutrinos, 3.7 of 2410.03612 */
       l2_ur = -Phi0 *k*_SQRT3_*ssqrt3 *(5./12*rho_r/rho_nu*tau+ cH/6.*tau*tau);
       /* l=3 is not excited for small k corresponding to q/sqrt(K) = 3, since in that case l_max = 2. */
@@ -6457,11 +6522,6 @@ int perturbations_initial_conditions(struct precision * ppr,
       /* Eq. 3.28, dipole of neutrinos */
       l1_ur = Phi0/8.*(k*k -2.*pba->K)*rho_r/rho_nu*tau*tau;
       /* Eq 3.31. In TCA theta_b stands for the velocity of the tight coupled fluid. It stays null. */
-      /* If not synchronous gauge we must add V to the velocities */
-      if (ppt->gauge == newtonian) {
-        l1_ur += V_init;
-        theta_b += V_init;
-      }
       /* Quadrupole of neutrinos Eq. 3.29 */
       l2_ur = -Phi0 *k*_SQRT3_*ssqrt3 *(5./12*rho_r/rho_nu*tau+ cH/6.*tau*tau);
       /* l=3 is not excited for small k corresponding to q/sqrt(K) = 3, since in that case l_max = 2. */
@@ -6482,7 +6542,8 @@ int perturbations_initial_conditions(struct precision * ppr,
 
     /* Gauge transformations */
 
-    /* From synchronous to Newtonian gauge, add V to the velocities */
+    /* From synchronous to Newtonian gauge, add V to the velocities (once:
+       the initial conditions above are all in synchronous gauge) */
     if (ppt->gauge == newtonian) {
       l1_ur += V_init;
       ppw->pv->y[ppw->pv->index_pt_theta_b] += V_init;
@@ -6515,7 +6576,18 @@ int perturbations_initial_conditions(struct precision * ppr,
       /* The hierarchy is only integrated in the optimal case. */
       for (n_ncdm=0; n_ncdm < pba->N_ncdm; n_ncdm++){
         for (index_q=0; index_q < ppw->pv->q_size_ncdm[n_ncdm]; index_q ++) {
-          ppw->pv->y[idx] = (-2.*_SQRT2_*l1_ur + 2./_SQRT3_*l3_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
+          /* In Newtonian gauge, l1_ur contains the boost by V_init, which
+             shifts the momentum of a massless particle by q n.V. That of a
+             massive one is shifted by epsilon n.V, so the dipole of each bin
+             gets epsilon/q times the boost (as in the Newtonian equation of
+             Psi_0 in perturbations_derivs()). */
+          l1_ncdm = l1_ur;
+          if (ppt->gauge == newtonian) {
+            q = pba->q_ncdm[n_ncdm][index_q];
+            epsilon = sqrt(q*q+a*a*pba->M_ncdm[n_ncdm]*pba->M_ncdm[n_ncdm]);
+            l1_ncdm += (epsilon/q-1.)*V_init;
+          }
+          ppw->pv->y[idx] = (-2.*_SQRT2_*l1_ncdm + 2./_SQRT3_*l3_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
           ppw->pv->y[idx+1] = (-2.*_SQRT2_/_SQRT3_*l2_ur + 2./_SQRT5_*l4_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
           ppw->pv->y[idx+2] = (-2./_SQRT3_*l3_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
           ppw->pv->y[idx+3] = (-2./_SQRT5_*l4_ur)* (-0.25 * pba->dlnf0_dlnq_ncdm[n_ncdm][index_q]);
@@ -9010,8 +9082,9 @@ int perturbations_sources(
 
         /* In Newtonian gauge, the source terms are in 2.26 of 2410.03612 or 35 of astro-ph/9709066 */
 
-        /* l=1 and m=1 source */
-        _set_source_(ppt->index_tp_vector_t1) = ppw->pvecmetric[ppw->index_mt_V_prime]*pvecthermo[pth->index_th_exp_m_kappa]
+        /* l=1 and m=1 source. V' is read from dy: ppw->pvecmetric holds the V' of the
+           last call to perturbations_derivs(), which need not be at this time. */
+        _set_source_(ppt->index_tp_vector_t1) = dy[ppw->pv->index_pt_V]*pvecthermo[pth->index_th_exp_m_kappa]
           +pvecthermo[pth->index_th_g]*theta_b;
         /* l=2 and m=1 source */
         _set_source_(ppt->index_tp_t2) = pvecthermo[pth->index_th_g] * P;
@@ -11330,15 +11403,18 @@ int perturbations_derivs(double tau,
             -(l+2.)*k*cotKgen*y[pv->index_pt_l1_g+l-1]
             -pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_l1_g+l-1];
 
+          /* Pitrou-Riazuelo closure relation using (10) of 2005.12119 with
+             m=1: (l+3), 1/(l-2) and m q/l, as for the tensor E and B, and
+             unlike the temperature closure above, which is (9) */
           l = pv->l_max_pol_g;
-          dy[pv->index_pt_E2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-1.)*y[pv->index_pt_E2+l-3]
-            +q_m*2./l*y[pv->index_pt_B2+l-2]
-            -(l+2.)*k*cotKgen*y[pv->index_pt_E2+l-2]
+          dy[pv->index_pt_E2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-2.)*y[pv->index_pt_E2+l-3]
+            +q_m/l*y[pv->index_pt_B2+l-2]
+            -(l+3.)*k*cotKgen*y[pv->index_pt_E2+l-2]
             -pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_E2+l-2];
 
-          dy[pv->index_pt_B2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-1.)*y[pv->index_pt_B2+l-3]
-            -q_m*2./l*y[pv->index_pt_E2+l-2]
-            -(l+2.)*k*cotKgen*y[pv->index_pt_B2+l-2]
+          dy[pv->index_pt_B2+l-2] = twokappam[l] *(2.*l+1.)/(2.*l-1.)/(l-2.)*y[pv->index_pt_B2+l-3]
+            -q_m/l*y[pv->index_pt_E2+l-2]
+            -(l+3.)*k*cotKgen*y[pv->index_pt_B2+l-2]
             -pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_B2+l-2];
 
           break;
@@ -11391,16 +11467,21 @@ int perturbations_derivs(double tau,
     }
     /* RSA approximation */
     else {
-      /* If RSA is on we still need to integrate the baryons but we set \f$ v^{synch}_photons=0 \f$. */
+      /* If RSA is on we still need to integrate the baryons. The photon
+         multipoles average out in the Newtonian frame (Theta_l = 0 for l >= 1,
+         as in 2410.03612 and in perturbations_sources()), so that the photon
+         velocity is \f$ v^{synch}_photons = -V \f$ in synchronous gauge and
+         \f$ v^{newt}_photons = 0 \f$ in Newtonian gauge. The drag has the same
+         1/R_Hu as without RSA. */
       if (ppt->gauge == synchronous) {
 
         dy[pv->index_pt_theta_b] = -(1-3.*cb2)*a_prime_over_a*y[pv->index_pt_theta_b]
-          - pvecthermo[pth->index_th_dkappa]*(y[pv->index_pt_theta_b]-0.);
+          - pvecthermo[pth->index_th_dkappa]*(y[pv->index_pt_theta_b] + y[pv->index_pt_V])/R_Hu;
       }
       else if (ppt->gauge == newtonian) {
 
         dy[pv->index_pt_theta_b] = -(1-3.*cb2)*a_prime_over_a*y[pv->index_pt_theta_b]
-          - pvecthermo[pth->index_th_dkappa]*(y[pv->index_pt_theta_b] - y[pv->index_pt_V])
+          - pvecthermo[pth->index_th_dkappa]*y[pv->index_pt_theta_b]/R_Hu
           + pvecmetric[ppw->index_mt_V_prime]+(1.-3.*cb2)*a_prime_over_a*y[pv->index_pt_V];
       }
     }
@@ -11501,19 +11582,33 @@ int perturbations_derivs(double tau,
           epsilon = sqrt(q*q+a2*pba->M_ncdm[n_ncdm]*pba->M_ncdm[n_ncdm]);
           qk_div_epsilon = k*q/epsilon;
 
+          /* The metric terms: in synchronous gauge, the metric changes
+             the momentum by dq/dtau = -q h'_ij n^i n^j / 2 for any mass
+             (Ma & Bertschinger 1995, eq. 30), so its term is the massless
+             one times -1/4 dlnf0/dlnq, with k and not qk/epsilon (as in the
+             scalar and tensor ncdm equations). The Newtonian gauge follows
+             by the boost to the frame moving with V, which shifts the
+             momentum of each bin by epsilon n.V: Psi_0 gets epsilon/q
+             times the massless shift, and its derivative brings
+             (epsilon/q) V' and V d(epsilon/q)/dtau = V (a'/a) a^2 M^2/(q epsilon).
+             Both reduce to the ur equations for M -> 0. */
+
           if (ppt->gauge == synchronous) {
 
             /** - ----> ncdm density for given momentum bin */
 
             dy[idx] = -qk_div_epsilon*y[idx+1];
             dy[idx+1] = qk_div_epsilon/3.*(1*s_l[1]*y[idx]-2.*s_l[2]*y[idx+2])
-              +4.0/(3.0*_SQRT2_)*ssqrt3*(-qk_div_epsilon*y[pv->index_pt_V])*(-0.25*dlnf0_dlnq);//TBC
+              +4.0/(3.0*_SQRT2_)*ssqrt3*(-k*y[pv->index_pt_V])*(-0.25*dlnf0_dlnq);
           }
           else if (ppt->gauge == newtonian) {
 
             /** - ----> ncdm density for given momentum bin */
 
-            dy[idx] = -qk_div_epsilon*y[idx+1] -2.*_SQRT2_*pvecmetric[ppw->index_mt_V_prime]*(-0.25*dlnf0_dlnq);
+            dy[idx] = -qk_div_epsilon*y[idx+1]
+              -2.*_SQRT2_*(epsilon/q*pvecmetric[ppw->index_mt_V_prime]
+                           +a_prime_over_a*a2*pba->M_ncdm[n_ncdm]*pba->M_ncdm[n_ncdm]/(q*epsilon)*y[pv->index_pt_V])
+              *(-0.25*dlnf0_dlnq);
 
             dy[idx+1] = qk_div_epsilon/3.*(1*s_l[1]*y[idx]-2.*s_l[2]*y[idx+2]);
 

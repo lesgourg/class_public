@@ -13,40 +13,56 @@ vpath %.c source:tools:main:test
 vpath %.o build
 vpath %.opp build
 vpath .base build
+# Automatic detection of your C/C++ compilers. You can manually pass
+# CC for C, and CXX for C++ to overwrite the default settings
+# To overwrite a tool, you can
+# 1) pass it in the command line ('make TOOL=youroption')
+# 2) set it as an environment variable ('TOOL=youroption make' or 'export TOOL=youroption' and then 'make' at a later point)
+# Make sure that your CC and CXX options are compatible for compilation!
 
-########################################################
-###### LINES TO ADAPT TO YOUR PLATEFORM ################
-########################################################
+# Checks if a given tool is present (and executes normally)
+find_tool = $(firstword $(foreach cmd,$(1),$(if $(shell command -v $(cmd) 2>/dev/null),$(cmd))))
 
-# your C compiler:
-CC       = gcc
-#CC       = icc
-#CC       = pgcc
-CPP      = g++ --std=c++11 -fpermissive -Wno-write-strings
 
-# your tool for creating static libraries:
-AR        = ar rv
+# Your C compiler (set 'CC=... make' to overwrite)
+ifeq ($(origin CC),default)
+  CC := $(call find_tool,cc gcc clang icc icx pgcc nvc)
+endif
 
-# Your python interpreter.
-# In order to use Python 3, you can manually
-# substitute python3 to python in the line below, or you can simply
-# add a compilation option on the terminal command line:
-# "PYTHON=python3 make all" (Thanks to Marius Millea for python3 compatibility)
-PYTHON ?= python
+# Your C++ compiler (set 'CXX=... make' to overwrite)
+ifeq ($(origin CXX),default)
+  CXX := $(call find_tool,c++ g++ clang++ icpc icpx pgc++ nvc++)
+endif
 
-# your optimization flag
-OPTFLAG = -O3
-#OPTFLAG = -Ofast -ffast-math #-march=native
-#OPTFLAG = -fast
+# Your tool for creating static libraries (set 'AR=... make' to overwrite)
+ifeq ($(origin AR),default)
+  AR := $(call find_tool,ar llvm-ar)
+endif
 
-# your openmp flag (comment for compiling without openmp)
-OMPFLAG   = -pthread #-fopenmp
-#OMPFLAG   = -mp -mp=nonuma -mp=allcores -g
-#OMPFLAG   = -openmp
+# Your python (set 'PYTHON=... make' to overwrite)
+ifneq ($(filter undefined default,$(origin PYTHON)),)
+  PYTHON := $(call find_tool,python3 python)
+endif
 
-# all other compilation flags
-CCFLAG = -g -fPIC
-LDFLAG = -g -fPIC
+ARFLAG ?= rv
+OPTFLAG ?= -O3
+OMPFLAG ?= -pthread
+CCFLAG  ?= -g -fPIC
+LDFLAG  ?= -g -fPIC
+CXXSTD  ?= -std=c++11 -fpermissive -Wno-write-strings
+
+ifeq ($(strip $(CC)),)
+  $(error No C compiler found; set CC= on the command line)
+endif
+ifeq ($(strip $(CXX)),)
+  $(error No C++ compiler found; set CXX= on the command line)
+endif
+ifeq ($(strip $(AR)),)
+  $(error No archiver found; set AR= on the command line)
+endif
+ifeq ($(strip $(PYTHON)),)
+  $(error No Python interpreter found; set PYTHON= on the command line)
+endif
 
 # leave blank to compile without HyRec, or put path to HyRec directory
 # (with no slash at the end: e.g. "external/RecfastCLASS")
@@ -72,13 +88,11 @@ HEADERFILES = $(wildcard ./include/*.h)
 EXTERNAL =
 
 vpath %.c $(RECFAST)
-#CCFLAG += -DRECFAST
 INCLUDES += -I../$(RECFAST)
 EXTERNAL += wrap_recfast.o
 HEADERFILES += $(wildcard ./$(RECFAST)/*.h)
 
 vpath %.c $(HEATING)
-#CCFLAG += -DHEATING
 INCLUDES += -I../$(HEATING)
 EXTERNAL += injection.o noninjection.o
 HEADERFILES += $(wildcard ./$(HEATING)/*.h)
@@ -87,7 +101,6 @@ HEADERFILES += $(wildcard ./$(HEATING)/*.h)
 ifneq ($(HYREC),)
 vpath %.c $(HYREC)
 CCFLAG += -DHYREC
-#LDFLAGS += -DHYREC
 INCLUDES += -I../$(HYREC)
 EXTERNAL += hyrectools.o helium.o hydrogen.o history.o wrap_hyrec.o energy_injection.o
 HEADERFILES += $(wildcard ./$(HYREC)/*.h)
@@ -107,7 +120,7 @@ HEADERFILES += $(wildcard ./$(HMCODE)/*.h)
 	cd $(WRKDIR);$(CC) $(OPTFLAG) $(OMPFLAG) $(CCFLAG) $(INCLUDES) -c ../$< -o $*.o
 
 %.opp:  %.c .base $(HEADERFILES)
-	cd $(WRKDIR);$(CPP) $(OPTFLAG) $(OMPFLAG) $(CCFLAG) $(INCLUDES) -c ../$< -o $*.opp
+	cd $(WRKDIR);$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(CCFLAG) $(INCLUDES) -c ../$< -o $*.opp
 
 TOOLS = growTable.o dei_rkck.o sparse.o evolver_rkck.o evolver_ndf15.o evolver_rkdp45.o arrays.opp parser.o quadrature.o hyperspherical.opp common.o trigonometric_integrals.o
 
@@ -171,34 +184,34 @@ PYTHON_FILES = python/classy.pyx python/setup.py python/cclassy.pxd python/test_
 all: class libclass.a classy
 
 libclass.a: $(TOOLS) $(SOURCE) $(EXTERNAL)
-	$(AR)  $@ $(addprefix build/, $(TOOLS) $(SOURCE) $(EXTERNAL))
+	$(AR) $(ARFLAG)  $@ $(addprefix build/, $(TOOLS) $(SOURCE) $(EXTERNAL))
 
 class: $(TOOLS) $(SOURCE) $(EXTERNAL) $(OUTPUT) $(CLASS)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o class $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o class $(addprefix build/,$(notdir $^)) -lm
 
 test_loops: $(TOOLS) $(SOURCE) $(EXTERNAL) $(OUTPUT) $(TEST_LOOPS)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_loops_omp: $(TOOLS) $(SOURCE) $(EXTERNAL) $(OUTPUT) $(TEST_LOOPS_OMP)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_harmonic: $(TOOLS) $(SOURCE) $(EXTERNAL) $(TEST_HARMONIC)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_transfer: $(TOOLS) $(SOURCE) $(EXTERNAL) $(TEST_TRANSFER)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_fourier: $(TOOLS) $(SOURCE) $(EXTERNAL) $(TEST_FOURIER)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_perturbations: $(TOOLS) $(SOURCE) $(EXTERNAL) $(TEST_PERTURBATIONS)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_thermodynamics: $(TOOLS) $(SOURCE) $(EXTERNAL) $(TEST_THERMODYNAMICS)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_background: $(TOOLS) $(SOURCE) $(EXTERNAL) $(TEST_BACKGROUND)
-	$(CPP) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
+	$(CXX) $(CXXSTD) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o  $@ $(addprefix build/,$(notdir $^)) -lm
 
 test_hyperspherical: $(TOOLS) $(TEST_HYPERSPHERICAL)
 	$(CC) $(OPTFLAG) $(OMPFLAG) $(LDFLAG) -o test_hyperspherical $(addprefix build/,$(notdir $^)) -lm
@@ -207,7 +220,7 @@ tar: $(C_ALL) $(C_TEST) $(H_ALL) $(PRE_ALL) $(INI_ALL) $(MISC_FILES) $(HYREC) $(
 	tar czvf class.tar.gz $(C_ALL) $(H_ALL) $(PRE_ALL) $(INI_ALL) $(MISC_FILES) $(HYREC) $(PYTHON_FILES)
 
 classy: libclass.a python/classy.pyx python/cclassy.pxd
-	export CC=$(CC); output=$$($(PYTHON) -m pip install . 2>&1); \
+	export CC="$(CC)" CXX="$(CXX)"; output=$$($(PYTHON) -m pip install . 2>&1); \
     echo "$$output"; \
     if echo "$$output" | grep -q "ERROR: Cannot uninstall"; then \
         site_packages=$$($(PYTHON) -c "import distutils.sysconfig; print(distutils.sysconfig.get_python_lib())" || $(PYTHON) -c "import site; print(site.getsitepackages()[0])") && \
@@ -215,6 +228,19 @@ classy: libclass.a python/classy.pyx python/cclassy.pxd
         rm -rf $$site_packages/classy $$site_packages/classy.* $$site_packages/classy-* && \
         $(PYTHON) -m pip install .; \
     fi
+
+
+.PHONY: print-config
+print-config:
+	@echo "CC      = $(CC) ($(origin CC))"
+	@echo "CXX     = $(CXX) ($(origin CXX))"
+	@echo "AR      = $(AR) ($(origin AR))"
+	@echo "ARFLAGS = $(ARFLAGS)"
+	@echo "PYTHON  = $(PYTHON) ($(origin PYTHON))"
+	@echo "OPTFLAG = $(OPTFLAG)"
+	@echo "OMPFLAG = $(OMPFLAG)"
+	@echo "CCFLAG  = $(CCFLAG)"
+	@echo "LDFLAG  = $(LDFLAG)"
 
 clean: .base
 	rm -rf $(WRKDIR);

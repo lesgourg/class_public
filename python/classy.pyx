@@ -439,12 +439,20 @@ cdef class Class:
             fourier_free(&self.fo)
         if self.pm.is_allocated:
             primordial_free(&self.pm)
+        # The input module allocates some arrays of these three structures: free them also
+        # when their module failed or was not computed (then is_allocated is false)
         if self.pt.is_allocated:
             perturbations_free(&self.pt)
+        elif "input" in self.ncp:
+            perturbations_free_input(&self.pt)
         if self.th.is_allocated:
             thermodynamics_free(&self.th)
+        elif "input" in self.ncp:
+            thermodynamics_free_input(&self.th)
         if self.ba.is_allocated:
             background_free(&self.ba)
+        elif "input" in self.ncp:
+            background_free_input(&self.ba)
         self.ncp = set()
 
         self.allocated = False

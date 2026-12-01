@@ -926,10 +926,16 @@ int harmonic_compute_cl(
      treat the integral as a trapezoidal one. For testing, one is free
      to set index_q_spline to 0, to enforce spline integration
      everywhere, or to (ptr->q_size-1), to enforce trapezoidal
-     integration everywhere. */
+     integration everywhere.
+
+     When q_max is below the switch to the flat approximation (as in
+     tensor and vector runs, whose l_max, and hence q_max, is lower
+     than for scalars), ptr->index_q_flat_approximation is
+     ptr->q_size, which is not a valid index. Then every q is a discrete mode of the closed
+     universe, and the integral is trapezoidal over the whole range. */
 
   if (pba->sgnK == 1) {
-    index_q_spline = ptr->index_q_flat_approximation;
+    index_q_spline = MIN(ptr->index_q_flat_approximation,(int)ptr->q_size-1);
   }
 
   for (index_q=0; index_q < ptr->q_size; index_q++) {

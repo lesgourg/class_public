@@ -8,6 +8,9 @@ authors = [
   {name = "Nils Schöneberg"},
   {name = "... and many more (see webpage)"}
 ]
+# classy.pyx imports numpy and scipy.interpolate at the top, so both are
+# needed at run time. The build itself needs numpy and cython only.
+dependencies = ["numpy", "scipy"]
 
 [project.urls]
 Homepage = "http://www.class-code.net"

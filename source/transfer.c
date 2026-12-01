@@ -1837,7 +1837,11 @@ int transfer_type_properties(
         }
       }
 
-      /** - vector modes */
+      /** - vector modes (the late time sources of temperature cannot be
+          neglected either: V decays only as a^-2 after recombination, and it
+          enters as V' e^-kappa on the j=1 radial function in Newtonian gauge,
+          but as k V e^-kappa on the j=2 one in synchronous gauge, so that
+          cutting them would make the spectra depend on the gauge) */
 
       if (_vectors_) {
 
@@ -1845,14 +1849,12 @@ int transfer_type_properties(
           ptr->tp_of_tt[index_md][index_tt] = ppt->index_tp_vector_t1;
           ptr->radial_type[index_md][index_tt] = VECTOR_TEMPERATURE_1;
           ptr->delta_k_neglect[index_md][index_tt] = ppr->transfer_neglect_delta_k_V_t1;
-          ptr->has_late_source_cut[index_md][index_tt] = _TRUE_;
         }
 
         if ((ppt->has_cl_cmb_temperature == _TRUE_) && (index_tt == ptr->index_tt_t2)) {
           ptr->tp_of_tt[index_md][index_tt] = ppt->index_tp_t2;
           ptr->radial_type[index_md][index_tt] = VECTOR_TEMPERATURE_2;
           ptr->delta_k_neglect[index_md][index_tt] = ppr->transfer_neglect_delta_k_V_t2;
-          ptr->has_late_source_cut[index_md][index_tt] = _TRUE_;
         }
 
         if ((ppt->has_cl_cmb_polarization == _TRUE_) && (index_tt == ptr->index_tt_e)) {
