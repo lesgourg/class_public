@@ -82,8 +82,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 import os
 import shutil
+import sys
 import tempfile
 import unittest
+
+# These lines ensure that the script first tries to use the classy version
+# installed by pip rather than searching for a package in the python/ directory
+_here = os.path.dirname(os.path.realpath(__file__))
+_original_path = sys.path.copy()
+try:
+    sys.path = [p for p in sys.path if p and p != _here]
+    import classy
+finally:
+    sys.path = _original_path
 
 from classy import Class
 from classy import CosmoSevereError

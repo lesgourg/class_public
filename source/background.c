@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file background.c Documented background module
  *
  * * Julien Lesgourgues, 17.04.2011
@@ -799,6 +818,153 @@ int background_varconst_of_z(
 }
 
 /**
+ * Subroutine for formatting background output
+ *
+ * @param pba                  Input: pointer to background structure
+ * @param titles               Ouput: name of columns when printing the background table
+ * @return the error status
+ */
+
+int background_output_titles(
+                             struct background * pba,
+                             char titles[_MAXTITLESTRINGLENGTH_]
+                             ) {
+
+  /** - Length of the column title should be less than _OUTPUTPRECISION_+6
+      to be indented correctly, but it can be as long as . */
+  int n;
+  char tmp[40];
+
+  class_store_columntitle(titles,"z",_TRUE_);
+  class_store_columntitle(titles,"proper time [Gyr]",_TRUE_);
+  class_store_columntitle(titles,"conf. time [Mpc]",_TRUE_);
+  class_store_columntitle(titles,"H [1/Mpc]",_TRUE_);
+  class_store_columntitle(titles,"comov. dist.",_TRUE_);
+  class_store_columntitle(titles,"ang.diam.dist.",_TRUE_);
+  class_store_columntitle(titles,"lum. dist.",_TRUE_);
+  class_store_columntitle(titles,"comov.snd.hrz.",_TRUE_);
+  class_store_columntitle(titles,"(.)rho_g",_TRUE_);
+  class_store_columntitle(titles,"(.)rho_b",_TRUE_);
+  class_store_columntitle(titles,"(.)rho_cdm",pba->has_cdm);
+  class_store_columntitle(titles,"(.)rho_idm",pba->has_idm);
+  if (pba->has_ncdm == _TRUE_) {
+    for (n=0; n<pba->N_ncdm; n++) {
+      class_sprintf(tmp,"(.)rho_ncdm[%d]",n);
+      class_store_columntitle(titles,tmp,_TRUE_);
+      class_sprintf(tmp,"(.)p_ncdm[%d]",n);
+      class_store_columntitle(titles,tmp,_TRUE_);
+    }
+  }
+  class_store_columntitle(titles,"(.)rho_lambda",pba->has_lambda);
+  class_store_columntitle(titles,"(.)rho_fld",pba->has_fld);
+  class_store_columntitle(titles,"(.)w_fld",pba->has_fld);
+  class_store_columntitle(titles,"(.)rho_ur",pba->has_ur);
+  class_store_columntitle(titles,"(.)rho_idr",pba->has_idr);
+  class_store_columntitle(titles,"(.)rho_crit",_TRUE_);
+  class_store_columntitle(titles,"(.)rho_dcdm",pba->has_dcdm);
+  class_store_columntitle(titles,"(.)rho_dr",pba->has_dr);
+
+  class_store_columntitle(titles,"(.)rho_scf",pba->has_scf);
+  class_store_columntitle(titles,"(.)p_scf",pba->has_scf);
+  class_store_columntitle(titles,"(.)p_prime_scf",pba->has_scf);
+  class_store_columntitle(titles,"phi_scf",pba->has_scf);
+  class_store_columntitle(titles,"phi'_scf",pba->has_scf);
+  class_store_columntitle(titles,"V_scf",pba->has_scf);
+  class_store_columntitle(titles,"V'_scf",pba->has_scf);
+  class_store_columntitle(titles,"V''_scf",pba->has_scf);
+
+  class_store_columntitle(titles,"(.)rho_tot",_TRUE_);
+  class_store_columntitle(titles,"(.)p_tot",_TRUE_);
+  class_store_columntitle(titles,"(.)p_tot_prime",_TRUE_);
+
+  class_store_columntitle(titles,"Omega_r(z)",_TRUE_);
+  class_store_columntitle(titles,"Omega_m(z)",_TRUE_);
+
+  class_store_columntitle(titles,"gr.fac. D",_TRUE_);
+  class_store_columntitle(titles,"gr.fac. f",_TRUE_);
+
+  class_store_columntitle(titles,"rel. alpha",pba->has_varconst);
+  class_store_columntitle(titles,"rel. m_e",pba->has_varconst);
+
+  return _SUCCESS_;
+}
+
+/**
+ * Subroutine for writing the background output
+ *
+ * @param pba                  Input: pointer to background structure
+ * @param data                 Ouput: 1d array storing all the background table
+ * @return the error status
+ */
+
+int background_output_data(
+                           struct background *pba,
+                           double *data
+                           ) {
+
+  int index_tau, storeidx, n;
+  double *dataptr, *pvecback;
+
+  /** Stores quantities */
+  for (index_tau=0; index_tau<pba->bt_size; index_tau++) {
+    dataptr = data + index_tau*pba->number_of_titles;
+    pvecback = pba->background_table + index_tau*pba->bg_size;
+    storeidx = 0;
+
+    class_store_double(dataptr,1./pvecback[pba->index_bg_a]-1.,_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_time]/_Gyr_over_Mpc_,_TRUE_,storeidx);
+    class_store_double(dataptr,pba->conformal_age-pvecback[pba->index_bg_conf_distance],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_H],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_conf_distance],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_ang_distance],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_lum_distance],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rs],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_g],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_b],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_cdm],pba->has_cdm,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_idm],pba->has_idm,storeidx);
+    if (pba->has_ncdm == _TRUE_) {
+      for (n=0; n<pba->N_ncdm; n++) {
+        class_store_double(dataptr,pvecback[pba->index_bg_rho_ncdm1+n],_TRUE_,storeidx);
+        class_store_double(dataptr,pvecback[pba->index_bg_p_ncdm1+n],_TRUE_,storeidx);
+      }
+    }
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_lambda],pba->has_lambda,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_fld],pba->has_fld,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_w_fld],pba->has_fld,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_ur],pba->has_ur,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_idr],pba->has_idr,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_crit],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_dcdm],pba->has_dcdm,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_dr],pba->has_dr,storeidx);
+
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_p_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_p_prime_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_phi_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_phi_prime_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_V_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_dV_scf],pba->has_scf,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_ddV_scf],pba->has_scf,storeidx);
+
+    class_store_double(dataptr,pvecback[pba->index_bg_rho_tot],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_p_tot],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_p_tot_prime],_TRUE_,storeidx);
+
+    class_store_double(dataptr,pvecback[pba->index_bg_Omega_r],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_Omega_m],_TRUE_,storeidx);
+
+    class_store_double(dataptr,pvecback[pba->index_bg_D],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_f],_TRUE_,storeidx);
+
+    class_store_double(dataptr,pvecback[pba->index_bg_varc_alpha],pba->has_varconst,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_varc_me],pba->has_varconst,storeidx);
+  }
+
+  return _SUCCESS_;
+}
+
+/**
  * Initialize the background structure, and in particular the
  * background interpolation table.
  *
@@ -994,6 +1160,8 @@ int background_indices(
   int index_bg;
   /* a running index for the vector of background quantities to be integrated */
   int index_bi;
+  /* a string used to test the function background_output_titles() and count the number of entries */
+  char background_titles[_MAXTITLESTRINGLENGTH_]={0};
 
   /** - initialize all flags: which species are present? */
 
@@ -1207,9 +1375,14 @@ int background_indices(
   class_define_index(pba->index_bi_D,_TRUE_,index_bi,1);
   class_define_index(pba->index_bi_D_prime,_TRUE_,index_bi,1);
 
-
   /* -> end of indices in the vector of variables to integrate */
   pba->bi_size = index_bi;
+
+  /* -> count quantities returned by the function background_output_data() */
+  class_call(background_output_titles(pba,background_titles),
+             pba->error_message,
+             pba->error_message);
+  pba->number_of_titles = get_number_of_titles(background_titles);
 
   return _SUCCESS_;
 
@@ -2142,6 +2315,9 @@ int background_solve(
     }
   }
 
+  /* Store the size of the vector returned by background_output_data() */
+  pba->data_size = pba->number_of_titles * pba->bt_size;
+
   free(pvecback);
   free(pvecback_integration);
   free(used_in_output);
@@ -2442,157 +2618,6 @@ int background_find_equality(
   return _SUCCESS_;
 
 }
-
-
-/**
- * Subroutine for formatting background output
- *
- * @param pba                  Input: pointer to background structure
- * @param titles               Ouput: name of columns when printing the background table
- * @return the error status
- */
-
-int background_output_titles(
-                             struct background * pba,
-                             char titles[_MAXTITLESTRINGLENGTH_]
-                             ) {
-
-  /** - Length of the column title should be less than _OUTPUTPRECISION_+6
-      to be indented correctly, but it can be as long as . */
-  int n;
-  char tmp[40];
-
-  class_store_columntitle(titles,"z",_TRUE_);
-  class_store_columntitle(titles,"proper time [Gyr]",_TRUE_);
-  class_store_columntitle(titles,"conf. time [Mpc]",_TRUE_);
-  class_store_columntitle(titles,"H [1/Mpc]",_TRUE_);
-  class_store_columntitle(titles,"comov. dist.",_TRUE_);
-  class_store_columntitle(titles,"ang.diam.dist.",_TRUE_);
-  class_store_columntitle(titles,"lum. dist.",_TRUE_);
-  class_store_columntitle(titles,"comov.snd.hrz.",_TRUE_);
-  class_store_columntitle(titles,"(.)rho_g",_TRUE_);
-  class_store_columntitle(titles,"(.)rho_b",_TRUE_);
-  class_store_columntitle(titles,"(.)rho_cdm",pba->has_cdm);
-  class_store_columntitle(titles,"(.)rho_idm",pba->has_idm);
-  if (pba->has_ncdm == _TRUE_) {
-    for (n=0; n<pba->N_ncdm; n++) {
-      class_sprintf(tmp,"(.)rho_ncdm[%d]",n);
-      class_store_columntitle(titles,tmp,_TRUE_);
-      class_sprintf(tmp,"(.)p_ncdm[%d]",n);
-      class_store_columntitle(titles,tmp,_TRUE_);
-    }
-  }
-  class_store_columntitle(titles,"(.)rho_lambda",pba->has_lambda);
-  class_store_columntitle(titles,"(.)rho_fld",pba->has_fld);
-  class_store_columntitle(titles,"(.)w_fld",pba->has_fld);
-  class_store_columntitle(titles,"(.)rho_ur",pba->has_ur);
-  class_store_columntitle(titles,"(.)rho_idr",pba->has_idr);
-  class_store_columntitle(titles,"(.)rho_crit",_TRUE_);
-  class_store_columntitle(titles,"(.)rho_dcdm",pba->has_dcdm);
-  class_store_columntitle(titles,"(.)rho_dr",pba->has_dr);
-
-  class_store_columntitle(titles,"(.)rho_scf",pba->has_scf);
-  class_store_columntitle(titles,"(.)p_scf",pba->has_scf);
-  class_store_columntitle(titles,"(.)p_prime_scf",pba->has_scf);
-  class_store_columntitle(titles,"phi_scf",pba->has_scf);
-  class_store_columntitle(titles,"phi'_scf",pba->has_scf);
-  class_store_columntitle(titles,"V_scf",pba->has_scf);
-  class_store_columntitle(titles,"V'_scf",pba->has_scf);
-  class_store_columntitle(titles,"V''_scf",pba->has_scf);
-
-  class_store_columntitle(titles,"(.)rho_tot",_TRUE_);
-  class_store_columntitle(titles,"(.)p_tot",_TRUE_);
-  class_store_columntitle(titles,"(.)p_tot_prime",_TRUE_);
-
-  class_store_columntitle(titles,"Omega_r(z)",_TRUE_);
-  class_store_columntitle(titles,"Omega_m(z)",_TRUE_);
-
-  class_store_columntitle(titles,"gr.fac. D",_TRUE_);
-  class_store_columntitle(titles,"gr.fac. f",_TRUE_);
-
-  class_store_columntitle(titles,"rel. alpha",pba->has_varconst);
-  class_store_columntitle(titles,"rel. m_e",pba->has_varconst);
-
-  return _SUCCESS_;
-}
-
-/**
- * Subroutine for writing the background output
- *
- * @param pba                  Input: pointer to background structure
- * @param number_of_titles     Input: number of background quantities to print at each time step
- * @param data                 Ouput: 1d array storing all the background table
- * @return the error status
- */
-
-int background_output_data(
-                           struct background *pba,
-                           int number_of_titles,
-                           double *data
-                           ) {
-
-  int index_tau, storeidx, n;
-  double *dataptr, *pvecback;
-
-  /** Stores quantities */
-  for (index_tau=0; index_tau<pba->bt_size; index_tau++) {
-    dataptr = data + index_tau*number_of_titles;
-    pvecback = pba->background_table + index_tau*pba->bg_size;
-    storeidx = 0;
-
-    class_store_double(dataptr,1./pvecback[pba->index_bg_a]-1.,_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_time]/_Gyr_over_Mpc_,_TRUE_,storeidx);
-    class_store_double(dataptr,pba->conformal_age-pvecback[pba->index_bg_conf_distance],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_H],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_conf_distance],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_ang_distance],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_lum_distance],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rs],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_g],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_b],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_cdm],pba->has_cdm,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_idm],pba->has_idm,storeidx);
-    if (pba->has_ncdm == _TRUE_) {
-      for (n=0; n<pba->N_ncdm; n++) {
-        class_store_double(dataptr,pvecback[pba->index_bg_rho_ncdm1+n],_TRUE_,storeidx);
-        class_store_double(dataptr,pvecback[pba->index_bg_p_ncdm1+n],_TRUE_,storeidx);
-      }
-    }
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_lambda],pba->has_lambda,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_fld],pba->has_fld,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_w_fld],pba->has_fld,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_ur],pba->has_ur,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_idr],pba->has_idr,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_crit],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_dcdm],pba->has_dcdm,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_dr],pba->has_dr,storeidx);
-
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_p_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_p_prime_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_phi_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_phi_prime_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_V_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_dV_scf],pba->has_scf,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_ddV_scf],pba->has_scf,storeidx);
-
-    class_store_double(dataptr,pvecback[pba->index_bg_rho_tot],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_p_tot],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_p_tot_prime],_TRUE_,storeidx);
-
-    class_store_double(dataptr,pvecback[pba->index_bg_Omega_r],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_Omega_m],_TRUE_,storeidx);
-
-    class_store_double(dataptr,pvecback[pba->index_bg_D],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_f],_TRUE_,storeidx);
-
-    class_store_double(dataptr,pvecback[pba->index_bg_varc_alpha],pba->has_varconst,storeidx);
-    class_store_double(dataptr,pvecback[pba->index_bg_varc_me],pba->has_varconst,storeidx);
-  }
-
-  return _SUCCESS_;
-}
-
 
 /**
  * Subroutine evaluating the derivative with respect to loga

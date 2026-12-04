@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file input.c Documented input module.
  *
  * Julien Lesgourgues, 27.08.2010
@@ -6254,13 +6273,13 @@ int input_default_params(struct background *pba,
   /** 5) Injection efficiency */
   pin->f_eff_type = f_eff_on_the_spot;
   pin->f_eff = 1.;
-  class_sprintf(pin->f_eff_file,"external/heating/example_f_eff_file.dat");
+  class_sprintf(pin->f_eff_file,"/external/heating/example_f_eff_file.dat");
 
   /** 6) Deposition function */
   pin->chi_type = chi_CK;
   /** 6.1) External file */
-  class_sprintf(pin->chi_z_file,"external/heating/example_chiz_file.dat");
-  class_sprintf(pin->chi_x_file,"external/heating/example_chix_file.dat");
+  class_sprintf(pin->chi_z_file,"/external/heating/example_chiz_file.dat");
+  class_sprintf(pin->chi_x_file,"/external/heating/example_chix_file.dat");
 
   /**
    * Default to input_read_parameters_nonlinear

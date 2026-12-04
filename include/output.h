@@ -75,14 +75,6 @@ struct output {
 extern "C" {
 #endif
 
-  int output_total_cl_at_l(
-                           struct harmonic * phr,
-                           struct lensing * ple,
-                           struct output * pop,
-                           int l,
-                           double * cl
-                           );
-
   int output_init(
                   struct background * pba,
                   struct thermodynamics * pth,
@@ -95,6 +87,15 @@ extern "C" {
                   struct distortions * psd,
                   struct output * pop
                   );
+
+  // autowrapper: moved here to hide as internal function
+  int output_total_cl_at_l(
+                           struct harmonic * phr,
+                           struct lensing * ple,
+                           struct output * pop,
+                           int l,
+                           double * cl
+                           );
 
   int output_cl(
                 struct background * pba,

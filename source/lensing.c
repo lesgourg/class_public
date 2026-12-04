@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file lensing.c Documented lensing module
  *
  * Simon Prunet and Julien Lesgourgues, 6.12.2010
@@ -69,6 +88,93 @@ int lensing_cl_at_l(
       cl_lensed[index_lt]=0.;
 
   return _SUCCESS_;
+}
+
+/**
+ * Computes the lensed C_l's for all multipoles up to lmax at once and stores them in a single table.
+ *
+ * Rows l=0 and l=1 of the table are left at zero by convention.
+ *
+ * @param ple            Input: pointer to lensing structure
+ * @param lmax           Input: maximum multipole (included)
+ * @param cl_tot_table   Output: array cl_tot_table[l*ple->lt_size+index_lt]
+ * @return the error status
+ */
+
+int lensing_cl_table(
+                     struct lensing * ple,
+                     int lmax,
+                     double * cl_tot_table /* array cl_tot_table[l*ple->lt_size+index_lt], size (lmax+1)*ple->lt_size, must be allocated by caller */
+                     ) {
+
+  /** - define local variables */
+
+  int ell;
+  int index_lt;
+  int last_index;
+  int smallest_lmax;
+
+  class_test(lmax > ple->l_lensed_max,
+             ple->error_message,
+             "you asked for lensed Cls at l=%d, they were computed only up to l=%d, you should increase l_max_scalars or decrease the precision parameter delta_l_max",lmax,ple->l_lensed_max);
+
+  /** - find the smallest of lmax and of all l_max across index_lt (the table has only lmax+1 rows) */
+
+  smallest_lmax = lmax;
+  for (index_lt=0; index_lt<ple->lt_size; index_lt++)
+    if (ple->l_max_lt[index_lt] < smallest_lmax)
+      smallest_lmax = ple->l_max_lt[index_lt];
+
+
+  /** - rows l=0 and l=1 are left at zero by convention */
+
+  for (ell=0; (ell<2) && (ell<lmax+1); ell++)
+    for (index_lt=0; index_lt<ple->lt_size; index_lt++)
+      cl_tot_table[ell*ple->lt_size+index_lt] = 0.;
+
+  /** - loop over multipoles l = 2..smallest_lmax */
+
+  for (ell=2; ell<smallest_lmax+1; ell++) {
+
+    class_call(array_interpolate_spline(ple->l,
+                                        ple->l_size,
+                                        ple->cl_lens,
+                                        ple->ddcl_lens,
+                                        ple->lt_size,
+                                        ell,
+                                        &last_index,
+                                        &(cl_tot_table[ell*ple->lt_size]),
+                                        ple->lt_size,
+                                        ple->error_message),
+               ple->error_message,
+               ple->error_message);
+  }
+
+  /** - loop over multipoles l = (smallest_lmax+1)..lmax */
+
+  for (ell=smallest_lmax+1; ell<lmax+1; ell++) {
+
+    class_call(array_interpolate_spline(ple->l,
+                                        ple->l_size,
+                                        ple->cl_lens,
+                                        ple->ddcl_lens,
+                                        ple->lt_size,
+                                        ell,
+                                        &last_index,
+                                        &(cl_tot_table[ell*ple->lt_size]),
+                                        ple->lt_size,
+                                        ple->error_message),
+               ple->error_message,
+               ple->error_message);
+
+    /* set to zero for the types such that l<l_max */
+    for (index_lt=0; index_lt<ple->lt_size; index_lt++)
+      if (ell > ple->l_max_lt[index_lt])
+        cl_tot_table[ell*ple->lt_size+index_lt] = 0.;
+  }
+
+  return _SUCCESS_;
+
 }
 
 /**
@@ -145,7 +251,7 @@ int lensing_init(
   double * sqrt5; /* We now invert the definition */
 
   double ** cl_md_ic; /* array with argument
-                         cl_md_ic[index_md][index_ic1_ic2*phr->ct_size+index_ct] */
+                         cl_md_ic[index_md][index_ic1_ic2*ple->lt_size+index_ct] */
 
   double ** cl_md;    /* array with argument
                          cl_md[index_md][index_ct] */
@@ -484,7 +590,7 @@ int lensing_init(
               ple->error_message);
 
   class_alloc(cl_unlensed,
-              phr->ct_size*sizeof(double),
+              ple->lt_size*sizeof(double),
               ple->error_message);
 
 
@@ -523,13 +629,13 @@ int lensing_init(
     if (phr->md_size > 1)
 
       class_alloc(cl_md[index_md],
-                  phr->ct_size*sizeof(double),
+                  ple->lt_size*sizeof(double),
                   ple->error_message);
 
     if (phr->ic_size[index_md] > 1)
 
       class_alloc(cl_md_ic[index_md],
-                  phr->ic_ic_size[index_md]*phr->ct_size*sizeof(double),
+                  phr->ic_ic_size[index_md]*ple->lt_size*sizeof(double),
                   ple->error_message);
   }
 
@@ -1031,7 +1137,7 @@ int lensing_indices(
   int index_l;
 
   double ** cl_md_ic; /* array with argument
-                         cl_md_ic[index_md][index_ic1_ic2*phr->ct_size+index_ct] */
+                         cl_md_ic[index_md][index_ic1_ic2*ple->lt_size+index_ct] */
 
   double ** cl_md;    /* array with argument
                          cl_md[index_md][index_ct] */
@@ -1168,13 +1274,13 @@ int lensing_indices(
     if (phr->md_size > 1)
 
       class_alloc(cl_md[index_md],
-                  phr->ct_size*sizeof(double),
+                  ple->lt_size*sizeof(double),
                   ple->error_message);
 
     if (phr->ic_size[index_md] > 1)
 
       class_alloc(cl_md_ic[index_md],
-                  phr->ic_ic_size[index_md]*phr->ct_size*sizeof(double),
+                  phr->ic_ic_size[index_md]*ple->lt_size*sizeof(double),
                   ple->error_message);
   }
 

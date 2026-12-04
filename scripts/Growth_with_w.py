@@ -33,9 +33,8 @@ for w0 in w0vec:
         # Then assign the correct parameters
         # If the model is LCDM, we could run it as a fluid with w0_fld = -1, wa_fld=0 ,
         # but it's probably nicer to do it as the usual cosmological constant
-        # We also set the Gauge to be Newtonian, though this isn't critical
         cosmo[M] = Class()
-        cosmo[M].set({'input_verbose':1,'background_verbose':1,'gauge' : 'Newtonian'})
+        cosmo[M].set({'input_verbose':1,'background_verbose':1})
         if M!='LCDM':
             cosmo[M].set({'Omega_Lambda':0.,'w0_fld':w0,'wa_fld':wa})
 
@@ -225,7 +224,7 @@ def D_linder2(avec,csm):
         if idx<2:
             I=0
         else:
-            I = np.trapz(integ[:idx],x=avec[:idx])
+            I = np.trapezoid(integ[:idx],x=avec[:idx])
         D[idx] = a*np.exp(I)
     # Again, we don't need to renormalize because of the way things are defined (with I=1 at a=1)
     #D = D/scipy.integrate.quad(Dintegrand,1e-15,1,args=())[0]

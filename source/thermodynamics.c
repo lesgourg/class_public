@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file thermodynamics.c Documented thermodynamics module
  *
  * * Julien Lesgourgues, 6.09.2010
@@ -286,62 +305,136 @@ int thermodynamics_at_z(
 }
 
 /**
- * Free what thermodynamics_init() has allocated when it fails after setting up its workspace:
- * pth->is_allocated is still false, so the caller does not call thermodynamics_free().
+ * Function for formatting the titles to be output
  *
- * @param pth            Input: pointer to thermodynamics structure
- * @param ptw            Input: pointer to thermo workspace
- * @param pvecback       Input: vector of background quantities (or NULL)
- * @param free_injection Input: whether injection_init() has run
+ * @param pba        Input: pointer to background structure
+ * @param pth        Input: pointer to the thermodynamics structure
+ * @param titles     Input: titles string containing all titles
  * @return the error status
  */
 
-int thermodynamics_free_after_error(
-                                    struct thermodynamics * pth,
-                                    struct thermo_workspace * ptw,
-                                    double * pvecback,
-                                    int free_injection
-                                    ) {
-  if (free_injection == _TRUE_) {
-    class_call(injection_free(pth),
-               pth->error_message,
-               pth->error_message);
+int thermodynamics_output_titles(
+                                 struct background * pba,
+                                 struct thermodynamics *pth,
+                                 char titles[_MAXTITLESTRINGLENGTH_]
+                                 ) {
+
+  class_store_columntitle(titles,"scale factor a",_TRUE_);
+  class_store_columntitle(titles,"z",_TRUE_);
+  class_store_columntitle(titles,"conf. time [Mpc]",_TRUE_);
+  class_store_columntitle(titles,"x_e",_TRUE_);
+  class_store_columntitle(titles,"kappa' [Mpc^-1]",_TRUE_);
+  //class_store_columntitle(titles,"kappa''",_TRUE_);
+  //class_store_columntitle(titles,"kappa'''",_TRUE_);
+  class_store_columntitle(titles,"exp(-kappa)",_TRUE_);
+  class_store_columntitle(titles,"g [Mpc^-1]",_TRUE_);
+  //class_store_columntitle(titles,"g'",_TRUE_);
+  //class_store_columntitle(titles,"g''",_TRUE_);
+  class_store_columntitle(titles,"Tb [K]",_TRUE_);
+  class_store_columntitle(titles,"dTb [K]",_TRUE_);
+  class_store_columntitle(titles,"w_b",_TRUE_);
+  class_store_columntitle(titles,"c_b^2",_TRUE_);
+  if (pba->has_idm == _TRUE_) {
+    class_store_columntitle(titles,"T_idm [K]",_TRUE_);
+    class_store_columntitle(titles,"c_idm^2",_TRUE_);
+    if (pth->has_idm_g == _TRUE_) {
+      class_store_columntitle(titles,"dmu_idm_g",_TRUE_);
+      class_store_columntitle(titles,"ddmu_idm_g",_TRUE_);
+    }
+    if (pth->has_idm_b==_TRUE_){
+      class_store_columntitle(titles,"R_idm_b",_TRUE_);
+    }
+    if (pth->has_idm_dr == _TRUE_){
+      class_store_columntitle(titles,"dmu_idm_dr",_TRUE_);
+      class_store_columntitle(titles,"tau_idm_dr",_TRUE_);
+      class_store_columntitle(titles,"tau_idr",_TRUE_);
+      class_store_columntitle(titles,"g_idm_dr [Mpc^-1]",_TRUE_);
+    }
   }
-  free(pth->z_table);
-  free(pth->tau_table);
-  free(pth->thermodynamics_table);
-  free(pth->d2thermodynamics_dz2_table);
-  free(pvecback);
-  class_call(thermodynamics_workspace_free(pth,ptw),
-             pth->error_message,
-             pth->error_message);
+  if (pba->has_idr == _TRUE_) {
+    class_store_columntitle(titles, "T_idr [K]", _TRUE_);
+    class_store_columntitle(titles,"dmu_idr",_TRUE_);
+  }
+  class_store_columntitle(titles,"kappa_b",_TRUE_); // baryon optical depth
+  //class_store_columntitle(titles,"max. rate",_TRUE_);
+  class_store_columntitle(titles,"r_d",pth->compute_damping_scale);
 
   return _SUCCESS_;
 }
 
 /**
- * Free the local arrays of thermodynamics_solve() and the current thermo vector, on its error returns.
+ * Output the data for the output into files
  *
- * @param pth            Input: pointer to thermodynamics structure
- * @param interval_limit Input: limits of the approximation intervals (or NULL)
- * @param mz_output      Input: output values of -z (or NULL)
- * @param ptw            Input: pointer to thermo workspace
+ * @param pba                 Input: pointer to background structure
+ * @param pth                 Input: pointer to the thermodynamics structure
+ * @param data                Input: pointer to data file
  * @return the error status
  */
 
-int thermodynamics_solve_free(
-                              struct thermodynamics * pth,
-                              double * interval_limit,
-                              double * mz_output,
-                              struct thermo_workspace * ptw
-                              ) {
-  free(interval_limit);
-  free(mz_output);
-  if (ptw->ptdw->ptv != NULL) {
-    class_call(thermodynamics_vector_free(ptw->ptdw->ptv),
-               pth->error_message,
+int thermodynamics_output_data(
+                               struct background * pba,
+                               struct thermodynamics *pth,
+                               double *data
+                               ) {
+
+  int index_z, storeidx;
+  double *dataptr, *pvecthermo;
+  double z,tau;
+
+  // pth->number_of_thermodynamics_titles = get_number_of_titles(pth->thermodynamics_titles);
+  // pth->size_thermodynamics_data = pth->number_of_thermodynamics_titles*pth->tt_size;
+
+  /* Store quantities: */
+  for (index_z=0; index_z<pth->tt_size; index_z++) {
+    dataptr = data + index_z*pth->number_of_titles;
+    pvecthermo = pth->thermodynamics_table+index_z*pth->th_size;
+    z = pth->z_table[index_z];
+    storeidx=0;
+
+    class_call(background_tau_of_z(pba, z, &tau),
+               pba->error_message,
                pth->error_message);
-    ptw->ptdw->ptv = NULL;
+
+    class_store_double(dataptr,1./(1.+z),_TRUE_,storeidx);
+    class_store_double(dataptr,z,_TRUE_,storeidx);
+    class_store_double(dataptr,tau,_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_xe],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_dkappa],_TRUE_,storeidx);
+    //class_store_double(dataptr,pvecthermo[pth->index_th_ddkappa],_TRUE_,storeidx);
+    //class_store_double(dataptr,pvecthermo[pth->index_th_dddkappa],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_exp_m_kappa],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_g],_TRUE_,storeidx);
+    //class_store_double(dataptr,pvecthermo[pth->index_th_dg],_TRUE_,storeidx);
+    //class_store_double(dataptr,pvecthermo[pth->index_th_ddg],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_Tb],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_dTb],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_wb],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_cb2],_TRUE_,storeidx);
+    if (pba->has_idm == _TRUE_) {
+      class_store_double(dataptr,pvecthermo[pth->index_th_T_idm],_TRUE_,storeidx);
+      class_store_double(dataptr,pvecthermo[pth->index_th_c2_idm],_TRUE_,storeidx);
+      if (pth->has_idm_g == _TRUE_) {
+        class_store_double(dataptr,pvecthermo[pth->index_th_dmu_idm_g],_TRUE_,storeidx);
+        class_store_double(dataptr,pvecthermo[pth->index_th_ddmu_idm_g],_TRUE_,storeidx);
+      }
+      if (pth->has_idm_b == _TRUE_){
+        class_store_double(dataptr,pvecthermo[pth->index_th_R_idm_b],_TRUE_,storeidx);
+      }
+      if (pth->has_idm_dr == _TRUE_){
+        class_store_double(dataptr,pvecthermo[pth->index_th_dmu_idm_dr],_TRUE_,storeidx);
+        class_store_double(dataptr,pvecthermo[pth->index_th_tau_idm_dr],_TRUE_,storeidx);
+        class_store_double(dataptr,pvecthermo[pth->index_th_tau_idr],_TRUE_,storeidx);
+        class_store_double(dataptr,pvecthermo[pth->index_th_g_idm_dr],_TRUE_,storeidx);
+      }
+    }
+    if (pba->has_idr == _TRUE_) {
+      class_store_double(dataptr, pvecthermo[pth->index_th_T_idr],_TRUE_,storeidx);
+      class_store_double(dataptr,pvecthermo[pth->index_th_dmu_idr],_TRUE_,storeidx);
+    }
+    class_store_double(dataptr,pvecthermo[pth->index_th_kappa_b],_TRUE_,storeidx); // baryon optical depth
+    //class_store_double(dataptr,pvecthermo[pth->index_th_rate],_TRUE_,storeidx);
+    class_store_double(dataptr,pvecthermo[pth->index_th_r_d],pth->compute_damping_scale,storeidx);
+
   }
 
   return _SUCCESS_;
@@ -582,6 +675,7 @@ int thermodynamics_free_input(
 
   return _SUCCESS_;
 }
+
 /**
  * Infer the primordial helium mass fraction from standard BBN
  * calculations, as a function of the baryon density and expansion
@@ -1050,6 +1144,8 @@ int thermodynamics_indices(
   int index_th;
   /* a running index for the vector of reionization parameters */
   int index_re;
+  /* a string used to test the function thermodynamics_output_titles() and count the number of entries */
+  char thermodynamics_titles[_MAXTITLESTRINGLENGTH_]={0};
 
   /** - initialization of all indices and flags in thermodynamics structure */
   index_th = 0;
@@ -1183,6 +1279,12 @@ int thermodynamics_indices(
   }
   ptrp->re_size = index_re;
 
+  /* -> count quantities returned by the function thermodynamics_output_data() */
+  class_call(thermodynamics_output_titles(pba,pth,thermodynamics_titles),
+             pth->error_message,
+             pth->error_message);
+  pth->number_of_titles = get_number_of_titles(thermodynamics_titles);
+
   return _SUCCESS_;
 
 }
@@ -1249,6 +1351,9 @@ int thermodynamics_lists(
 
   /** - store initial value of conformal time in the structure */
   pth->tau_ini = pth->tau_table[pth->tt_size-1];
+
+  /* Store the size of the vector returned by thermodynamics_output_data() */
+  pth->data_size = pth->number_of_titles * pth->tt_size;
 
   return _SUCCESS_;
 }
@@ -1996,6 +2101,68 @@ int thermodynamics_workspace_free(
   free(ptw->ptrp);
 
   free(ptw);
+
+  return _SUCCESS_;
+}
+
+/**
+ * Free what thermodynamics_init() has allocated when it fails after setting up its workspace:
+ * pth->is_allocated is still false, so the caller does not call thermodynamics_free().
+ *
+ * @param pth            Input: pointer to thermodynamics structure
+ * @param ptw            Input: pointer to thermo workspace
+ * @param pvecback       Input: vector of background quantities (or NULL)
+ * @param free_injection Input: whether injection_init() has run
+ * @return the error status
+ */
+
+int thermodynamics_free_after_error(
+                                    struct thermodynamics * pth,
+                                    struct thermo_workspace * ptw,
+                                    double * pvecback,
+                                    int free_injection
+                                    ) {
+  if (free_injection == _TRUE_) {
+    class_call(injection_free(pth),
+               pth->error_message,
+               pth->error_message);
+  }
+  free(pth->z_table);
+  free(pth->tau_table);
+  free(pth->thermodynamics_table);
+  free(pth->d2thermodynamics_dz2_table);
+  free(pvecback);
+  class_call(thermodynamics_workspace_free(pth,ptw),
+             pth->error_message,
+             pth->error_message);
+
+  return _SUCCESS_;
+}
+
+/**
+* Free the local arrays of thermodynamics_solve() and the current thermo vector, on its error returns.
+ *
+ * @param pth            Input: pointer to thermodynamics structure
+ * @param interval_limit Input: limits of the approximation intervals (or NULL)
+ * @param mz_output      Input: output values of -z (or NULL)
+ * @param ptw            Input: pointer to thermo workspace
+ * @return the error status
+ */
+
+int thermodynamics_solve_free(
+                              struct thermodynamics * pth,
+                              double * interval_limit,
+                              double * mz_output,
+                              struct thermo_workspace * ptw
+                              ) {
+  free(interval_limit);
+  free(mz_output);
+  if (ptw->ptdw->ptv != NULL) {
+    class_call(thermodynamics_vector_free(ptw->ptdw->ptv),
+               pth->error_message,
+               pth->error_message);
+    ptw->ptdw->ptv = NULL;
+  }
 
   return _SUCCESS_;
 }
@@ -4465,146 +4632,6 @@ int thermodynamics_reionization_function(
   }
   return _SUCCESS_;
 }
-
-/**
- * Function for formatting the titles to be output
- *
- * @param pba        Input: pointer to background structure
- * @param pth        Input: pointer to the thermodynamics structure
- * @param titles     Input: titles string containing all titles
- * @return the error status
- */
-
-int thermodynamics_output_titles(
-                                 struct background * pba,
-                                 struct thermodynamics *pth,
-                                 char titles[_MAXTITLESTRINGLENGTH_]
-                                 ) {
-
-  class_store_columntitle(titles,"scale factor a",_TRUE_); //NS TODO :: Added a, tell Julien
-  class_store_columntitle(titles,"z",_TRUE_);
-  class_store_columntitle(titles,"conf. time [Mpc]",_TRUE_);
-  class_store_columntitle(titles,"x_e",_TRUE_);
-  class_store_columntitle(titles,"kappa' [Mpc^-1]",_TRUE_);
-  //class_store_columntitle(titles,"kappa''",_TRUE_);
-  //class_store_columntitle(titles,"kappa'''",_TRUE_);
-  class_store_columntitle(titles,"exp(-kappa)",_TRUE_);
-  class_store_columntitle(titles,"g [Mpc^-1]",_TRUE_);
-  //class_store_columntitle(titles,"g'",_TRUE_);
-  //class_store_columntitle(titles,"g''",_TRUE_);
-  class_store_columntitle(titles,"Tb [K]",_TRUE_);
-  class_store_columntitle(titles,"dTb [K]",_TRUE_);
-  class_store_columntitle(titles,"w_b",_TRUE_);
-  class_store_columntitle(titles,"c_b^2",_TRUE_);
-  if (pba->has_idm == _TRUE_) {
-    class_store_columntitle(titles,"T_idm [K]",_TRUE_);
-    class_store_columntitle(titles,"c_idm^2",_TRUE_);
-    if (pth->has_idm_g == _TRUE_) {
-      class_store_columntitle(titles,"dmu_idm_g",_TRUE_);
-      class_store_columntitle(titles,"ddmu_idm_g",_TRUE_);
-    }
-    if (pth->has_idm_b==_TRUE_){
-      class_store_columntitle(titles,"R_idm_b",_TRUE_);
-    }
-    if (pth->has_idm_dr == _TRUE_){
-      class_store_columntitle(titles,"dmu_idm_dr",_TRUE_);
-      class_store_columntitle(titles,"tau_idm_dr",_TRUE_);
-      class_store_columntitle(titles,"tau_idr",_TRUE_);
-      class_store_columntitle(titles,"g_idm_dr [Mpc^-1]",_TRUE_);
-    }
-  }
-  if (pba->has_idr == _TRUE_) {
-    class_store_columntitle(titles, "T_idr [K]", _TRUE_);
-    class_store_columntitle(titles,"dmu_idr",_TRUE_);
-  }
-  class_store_columntitle(titles,"kappa_b",_TRUE_); // baryon optical depth
-  //class_store_columntitle(titles,"max. rate",_TRUE_);
-  class_store_columntitle(titles,"r_d",pth->compute_damping_scale);
-
-  return _SUCCESS_;
-}
-
-/**
- * Output the data for the output into files
- *
- * @param pba                 Input: pointer to background structure
- * @param pth                 Input: pointer to the thermodynamics structure
- * @param number_of_titles    Input: number of titles
- * @param data                Input: pointer to data file
- * @return the error status
- */
-
-int thermodynamics_output_data(
-                               struct background * pba,
-                               struct thermodynamics *pth,
-                               int number_of_titles,
-                               double *data
-                               ) {
-
-  int index_z, storeidx;
-  double *dataptr, *pvecthermo;
-  double z,tau;
-
-  // pth->number_of_thermodynamics_titles = get_number_of_titles(pth->thermodynamics_titles);
-  // pth->size_thermodynamics_data = pth->number_of_thermodynamics_titles*pth->tt_size;
-
-  /* Store quantities: */
-  for (index_z=0; index_z<pth->tt_size; index_z++) {
-    dataptr = data + index_z*number_of_titles;
-    pvecthermo = pth->thermodynamics_table+index_z*pth->th_size;
-    z = pth->z_table[index_z];
-    storeidx=0;
-
-    class_call(background_tau_of_z(pba, z, &tau),
-               pba->error_message,
-               pth->error_message);
-
-    class_store_double(dataptr,1./(1.+z),_TRUE_,storeidx);
-    class_store_double(dataptr,z,_TRUE_,storeidx);
-    class_store_double(dataptr,tau,_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_xe],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_dkappa],_TRUE_,storeidx);
-    //class_store_double(dataptr,pvecthermo[pth->index_th_ddkappa],_TRUE_,storeidx);
-    //class_store_double(dataptr,pvecthermo[pth->index_th_dddkappa],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_exp_m_kappa],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_g],_TRUE_,storeidx);
-    //class_store_double(dataptr,pvecthermo[pth->index_th_dg],_TRUE_,storeidx);
-    //class_store_double(dataptr,pvecthermo[pth->index_th_ddg],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_Tb],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_dTb],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_wb],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_cb2],_TRUE_,storeidx);
-    if (pba->has_idm == _TRUE_) {
-      class_store_double(dataptr,pvecthermo[pth->index_th_T_idm],_TRUE_,storeidx);
-      class_store_double(dataptr,pvecthermo[pth->index_th_c2_idm],_TRUE_,storeidx);
-      if (pth->has_idm_g == _TRUE_) {
-        class_store_double(dataptr,pvecthermo[pth->index_th_dmu_idm_g],_TRUE_,storeidx);
-        class_store_double(dataptr,pvecthermo[pth->index_th_ddmu_idm_g],_TRUE_,storeidx);
-      }
-      if (pth->has_idm_b == _TRUE_){
-        class_store_double(dataptr,pvecthermo[pth->index_th_R_idm_b],_TRUE_,storeidx);
-      }
-      if (pth->has_idm_dr == _TRUE_){
-        class_store_double(dataptr,pvecthermo[pth->index_th_dmu_idm_dr],_TRUE_,storeidx);
-        class_store_double(dataptr,pvecthermo[pth->index_th_tau_idm_dr],_TRUE_,storeidx);
-        class_store_double(dataptr,pvecthermo[pth->index_th_tau_idr],_TRUE_,storeidx);
-        class_store_double(dataptr,pvecthermo[pth->index_th_g_idm_dr],_TRUE_,storeidx);
-      }
-    }
-    if (pba->has_idr == _TRUE_) {
-      class_store_double(dataptr, pvecthermo[pth->index_th_T_idr],_TRUE_,storeidx);
-      class_store_double(dataptr,pvecthermo[pth->index_th_dmu_idr],_TRUE_,storeidx);
-    }
-    class_store_double(dataptr,pvecthermo[pth->index_th_kappa_b],_TRUE_,storeidx); // baryon optical depth
-    //class_store_double(dataptr,pvecthermo[pth->index_th_rate],_TRUE_,storeidx);
-    class_store_double(dataptr,pvecthermo[pth->index_th_r_d],pth->compute_damping_scale,storeidx);
-
-  }
-
-  return _SUCCESS_;
-}
-
-
 
 /**
  * This routine computes the quantities connected to interacting dark

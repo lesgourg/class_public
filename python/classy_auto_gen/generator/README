@@ -1,0 +1,4 @@
+The directory python/classy_auto_gen/generator/ contains
+the scripts that parse the CLASS C code and write its
+semi-automatic-generated Cython wrapper, classy_auto.pyx,
+as well as its header file cclassy_auto.pxd

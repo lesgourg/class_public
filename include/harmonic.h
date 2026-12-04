@@ -80,6 +80,8 @@ struct harmonic {
 
   int ct_size; /**< number of \f$ C_l \f$ types requested */
 
+  int * ic_ic_ct_size; /**< ic_ic_ct_size[index_md] is a shortcut for ic_ic_size[index_md]*ct_size */
+
   //@}
 
   /** @name - table of pre-computed C_l values, and related quantities */
@@ -157,6 +159,24 @@ extern "C" {
                        double ** cl_md,
                        double ** cl_md_ic
                        );
+
+  int harmonic_cl_table(
+                        struct harmonic * phr,
+                        int lmax,
+                        double * cl_tot_table
+                        );
+
+  // autowrapper: moved here to expose as external function
+  int harmonic_fast_pk_at_kvec_and_zvec(
+                                        struct background * pba,
+                                        struct harmonic * phr,
+                                        double * kvec,
+                                        int kvec_size,
+                                        double * zvec,
+                                        int zvec_size,
+                                        double * pk_tot_out,
+                                        double * pk_cb_tot_out,
+                                        int nonlinear);
 
   /* internal functions */
 
@@ -260,17 +280,6 @@ extern "C" {
                                 double * pk_tot,
                                 double * pk_cb_tot
                                 );
-
-  int harmonic_fast_pk_at_kvec_and_zvec(
-                                        struct background * pba,
-                                        struct harmonic * phr,
-                                        double * kvec,
-                                        int kvec_size,
-                                        double * zvec,
-                                        int zvec_size,
-                                        double * pk_tot_out,
-                                        double * pk_cb_tot_out,
-                                        int nonlinear);
 
   int harmonic_sigma(
                      struct background * pba,

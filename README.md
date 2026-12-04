@@ -5,23 +5,33 @@ Authors: Julien Lesgourgues, Thomas Tram, Nils Schoeneberg
 
 with several major inputs from other people, especially Benjamin
 Audren, Simon Prunet, Jesus Torrado, Miguel Zumalacarregui, Francesco
-Montanari, Deanna Hooper, Samuel Brieden, Daniel Meinert, Matteo Lucca, etc.
+Montanari, Deanna Hooper, Samuel Brieden, Daniel Meinert, Matteo Lucca,
+Nicolas Becker, Cyril Pitrou, Christian Radermacher, Fynn Janssen, etc.
+
+License: LGPLv3
 
 For download and information, see http://class-code.net
 
-
-Compiling CLASS and getting started
------------------------------------
+Getting started
+---------------
 
 (the information below can also be found on the webpage, just below
 the download button)
 
-Download the code from the webpage and unpack the archive (tar -zxvf
-class_vx.y.z.tar.gz), or clone it from
-https://github.com/lesgourg/class_public. Go to the class directory
-(cd class/ or class_public/ or class_vx.y.z/) and compile (make clean;
-make class). You can usually speed up compilation with the option -j:
-make -j class. If the first compilation attempt fails, you may need to
+- Download the code from the webpage and unpack the archive
+  (tar -zxvf class_vx.y.z.tar.gz), or clone it from
+  https://github.com/lesgourg/class_public.
+- Go to the class directory: cd class/ or class_public/ or class_vx.y.z/
+- follow the instructions below for the C code and/or the python module.
+
+C code
+------
+
+If you are interested in using the C code, compile with
+$ make clean; make class
+You can usually speed up compilation with the option -j:
+$make -j class.
+If the first compilation attempt fails, you may need to
 manually set the options in the Makefile (such as the C compiler CC,
 the C++ compiler CXX, or its options CXXSTD). One quick way to do it
 is on the command line, e.g.
@@ -33,12 +43,13 @@ Many more details on the CLASS compilation are given on the wiki page
 
 https://github.com/lesgourg/class_public/wiki/Installation
 
-(in particular, for compiling on Mac >= 10.9 despite of the clang
-incompatibility with OpenMP).
-
 To check that the code runs, type:
+$ ./class explanatory.ini
 
-    ./class explanatory.ini
+The C code writes results in files which can be quickly plotted with
+the Class Plotting Utility CPU.py. Type
+$ python CPU.py --help
+for usage and options.
 
 The explanatory.ini file is THE reference input file, containing and
 explaining the use of all possible input parameters. We recommend to
@@ -68,49 +79,36 @@ The automatically-generated documentation is located in
 On top of that, if you wish to modify the code, you will find lots of
 comments directly in the files.
 
-Python
-------
+Python module 'classy'
+----------------------
 
 To use CLASS from python, or ipython notebooks, or from the Monte
-Python parameter extraction code, you need to compile not only the
-code, but also its python wrapper. This can be done by typing just
-'make' instead of 'make class' (or for speeding up: 'make -j'). It
-can also be done with the usual 'pip install .'. More details on
-the wrapper and its compilation are found on the wiki page
+Python parameter extraction code, you need to compile its python
+module 'classy':
+$ pip install .
+or
+$ pip3 install .
+or equivalently
+$ make -j
+or
+$ make -j all
+Note that this builds your own version of the module locally, unlike
+$ pip install classy
+which only fetches the latest master branch version from Pypi.
 
-https://github.com/lesgourg/class_public/wiki
+The documentation of classy is in
+https://class-code.readthedocs.io
 
-Plotting utility
-----------------
-
-Since version 2.3, the package includes an improved plotting script
-called CPU.py (Class Plotting Utility), written by Benjamin Audren and
-Jesus Torrado. It can plot the Cl's, the P(k) or any other CLASS
-output, for one or several models, as well as their ratio or percentage
-difference. The syntax and list of available options is obtained by
-typing 'pyhton CPU.py -h'. There is a similar script for MATLAB,
-written by Thomas Tram. To use it, once in MATLAB, type 'help
-plot_CLASS_output.m'
-
-Developing the code
---------------------
-
-If you want to develop the code, we suggest that you download it from
-the github webpage
-
-https://github.com/lesgourg/class_public
-
-rather than from class-code.net. Then you will enjoy all the feature
-of git repositories. You can even develop your own branch and get it
-merged to the public distribution. For related instructions, check
-
-https://github.com/lesgourg/class_public/wiki/Public-Contributing
+If you wish to use the old version of the classy module,
+maintained until v3.4.3, you need to edit the file setup.py and
+comment/uncomment some lines following the instructions there.
 
 Using the code
 --------------
 
 You can use CLASS freely, provided that in your publications, you cite
-at least the paper `CLASS II: Approximation schemes <http://arxiv.org/abs/1104.2933>`. Feel free to cite more CLASS papers!
+at least the paper `CLASS II: Approximation schemes <http://arxiv.org/abs/1104.2933>`.
+Feel free to cite more CLASS papers!
 
 Support
 -------

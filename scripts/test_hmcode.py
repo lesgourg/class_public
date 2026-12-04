@@ -32,15 +32,22 @@ h = LambdaCDM.h()
 
 # get P(k) at redhsift z
 z=0.
-# get linear P(k,z) in Mpc^3 and convert it to (Mpc/h)^3
-Pk_lin = LambdaCDM.get_pk_all(kk*h,z,nonlinear=False)*h**3
-# get non-linear P(k,z) in Mpc^3 and convert it to (Mpc/h)^3
-Pk = LambdaCDM.get_pk_all(kk*h,z,nonlinear=True)*h**3
-# get the linear no-wiggle spectrum from a numerical method (smoothing of the full spectrum)
-Pk_nw = np.array([LambdaCDM.pk_numerical_nw(k*h,z)*h**3 for k in kk]) # note: this function will soon be upated to the get_pk_all framework
-# get the linear no-wiggle spectrum from an analytic approximation (Eisenstein & Hu)
-Pk_an_nw = np.array([LambdaCDM.pk_analytic_nw(k*h)*h**3 for k in kk]) # note: this function will soon be upated to the get_pk_all framework
-
+# get P(k)'s with the syntax favored in the new classy wrapper
+try:
+    # get linear P(k,z) in Mpc^3 and convert it to (Mpc/h)^3
+    Pk_lin = LambdaCDM.get_pk_all(kk*h,z,pk_output='linear')*h**3
+    # get non-linear P(k,z) in Mpc^3 and convert it to (Mpc/h)^3
+    Pk = LambdaCDM.get_pk_all(kk*h,z,pk_output='non_linear')*h**3
+    # get the linear no-wiggle spectrum from a numerical method (smoothing of the full spectrum)
+    Pk_nw = np.array([LambdaCDM.get_pk_all(k*h,z,pk_output='numerical_nowiggle')*h**3 for k in kk])
+    # get the linear no-wiggle spectrum from an analytic approximation (Eisenstein & Hu)
+    Pk_an_nw = np.array([LambdaCDM.get_pk_all(k*h,z,pk_output='analytical_nowiggle')*h**3 for k in kk])
+# if it failed, get P(k)'s with the syntax understood by the old classy wrapper
+except:
+    Pk_lin = LambdaCDM.get_pk_all(kk*h,z,nonlinear=False)*h**3
+    Pk = LambdaCDM.get_pk_all(kk*h,z,nonlinear=True)*h**3
+    Pk_nw = np.array([LambdaCDM.pk_numerical_nw(k*h,z)*h**3 for k in kk])
+    Pk_an_nw = np.array([LambdaCDM.pk_analytic_nw(k*h)*h**3 for k in kk])
 
 # plot P(k)
 #plt.figure(1)

@@ -179,9 +179,18 @@ H_ALL = $(addprefix include/, common.h svnversion.h $(addsuffix .h, $(basename $
 PRE_ALL = cl_ref.pre clt_permille.pre
 INI_ALL = explanatory.ini lcdm.ini
 MISC_FILES = Makefile CPU psd_FD_single.dat myselection.dat myselection_bins.dat myevolution.dat README bbn/sBBN.dat external_Pk/* cpp
-PYTHON_FILES = python/classy.pyx python/setup.py python/cclassy.pxd python/test_class.py
+# The following list of python files is used only to decide what to package together with the code when doing 'make tar'.
+# It is not used for building the wrapper.
+# The first line refers to the new classy wrapper, the second line to the old one. Uncomment one of them.
+PYTHON_FILES = python/classy/classy_auto.pyx python/classy/classy.py python/setup.py python/classy/cclassy_auto.pxd python/test_class.py
+#PYTHON_FILES = python/classy.pyx python/setup.py python/cclassy.pxd python/test_class.py
 
 all: class libclass.a classy
+
+# Added by Fynn Janssen: 'make generate_new_wrapper' just generates the python wrapper of C functions
+# Use it when you want to perform this step separately. This would be done anyway when you 'make classy' or 'make all'
+generate_new_wrapper:
+	$(PYTHON) python/classy_auto_gen/generator/generate_main.py
 
 libclass.a: $(TOOLS) $(SOURCE) $(EXTERNAL)
 	$(AR) $(ARFLAG)  $@ $(addprefix build/, $(TOOLS) $(SOURCE) $(EXTERNAL))
@@ -219,7 +228,11 @@ test_hyperspherical: $(TOOLS) $(TEST_HYPERSPHERICAL)
 tar: $(C_ALL) $(C_TEST) $(H_ALL) $(PRE_ALL) $(INI_ALL) $(MISC_FILES) $(HYREC) $(PYTHON_FILES)
 	tar czvf class.tar.gz $(C_ALL) $(H_ALL) $(PRE_ALL) $(INI_ALL) $(MISC_FILES) $(HYREC) $(PYTHON_FILES)
 
-classy: libclass.a python/classy.pyx python/cclassy.pxd
+# `pip install .` always uses the root setup.py, which picks which wrapper to
+# build (old classy.pyx, or the auto-generated classy_auto.pyx + classy.py).
+# Edit setup.py to switch between wrapper versions.
+# The prerequisites below cover both wrappers' sources, so `make classy` rebuilds whenever either one changes.
+classy: libclass.a python/classy.pyx python/cclassy.pxd python/classy/classy_auto.pyx python/classy/cclassy_auto.pxd
 	export CC="$(CC)" CXX="$(CXX)"; output=$$($(PYTHON) -m pip install . 2>&1); \
     echo "$$output"; \
     if echo "$$output" | grep -q "ERROR: Cannot uninstall"; then \

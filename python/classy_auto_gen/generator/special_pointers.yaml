@@ -1,0 +1,207 @@
+#-----------------------------------------------------------------------------
+# WHY THIS FILE?
+#
+# If you added some new external functions to the CLASS C code, you
+# may ned to edit this file for a succesfull build of the Cython wrapper.
+#
+# (In CLASS, an external function is just defined as a function written
+# in a module file xxx.c before the function xxx_init(). These are the
+# functions that need to be known by other C modules and/or by the python
+# module classy. All other functions are only used internally, inside each
+# module. Thus, only external functions are wrapped in Cython.)
+#
+# The argument of the C functions include pointers to array.
+# When these are input arrays, the wrapping to Cython raises no issue.
+# When these are output arrays, the Cython wrapper needs to create a
+# python (numpy) array of the correct size *before* calling the C
+# function. Then, the C function fill this array, and finally, this
+# array is returned by the Cython function.
+# However, the Cython wrapper cannot guess the arrays sizer unless you
+# specify it here.
+#
+# SUMMARY: this file needs to be updated whenever you have created a new
+# CLASS external function whose output consists of one or more arrays.
+#
+#-----------------------------------------------------------------------------
+# HOW TO UPDATE THIS FILE?
+#
+# Look at the arguments of your new function that are pointers to arrays:
+#
+# - if they are all input arrays, no need to edit this file. If some
+#   are input and some are output, declare the input ones as
+#   'input_pointers' without worrying about their size. For the output
+#   ones, see below.
+#
+# - some output arrays have a size matching simple conventions:
+#   - the function is part of a given C module xxx.c (e.g.: fourier) and is
+#     named xxx_...(),
+#   - the output array size is defined in the corresponding structure
+#     (e.g. fo.k_size)
+#   In this case, you can just declare ther size (e.g. k_size) as
+#   'malloc size', and the script will automatically convert this into
+#   a full variable name (e.g. what would be fo.k_size in the C code
+#   is passed as 'malloc_sizes':'k_size' and is translated as
+#   self.fo.k_size in the Cython wrapper)
+#
+# - some output array sizes do not obey the simple convention: the
+#   size could be an input parameter of the function, or be a multiplication
+#   between two integers. Then, just determine how you would write this size
+#   fully in the Cython wrapper, considering that the structure xx in the C
+#   code becomes self.xx in the wrapper. Then, pass this full name
+#   (e.g., self._internal_struct.k_size or self.k_size or a product like
+#   self._internal_struct.k_size*self._internal_struct.ic_ic_size)
+#   as 'malloc_exact_size'.
+#
+# ----------------------------------------------------------------------------
+# EXAMPLES:
+#
+#  - function:         "example_function"                        -> function name
+#    malloc_pointers:  ["pointer_1", "pointer_2", "pointer_3"]   -> names of the pointers that require memory allocation
+#    malloc_sizes:     [["size11, size12"], ["size21"], []]      -> sizes of the pointers, first pointer is 2 dimensional so it has two sizes, last pointer size is given as input to the function, so an empty list is used
+#    exact_malloc_sizes: [[], [], ["input_size31"]]              -> first two entries are empty lists because the lenghts are given in malloc_sizes, third entry is the size that is used as an input
+#    input_pointers:   ["kvec"]                                  -> "arrays" that are input variables and in the C codes declared as pointers
+#
+# -------------------------------- Background --------------------------------
+background:
+
+  - function:         "background_at_z"
+    malloc_pointers:  ["pvecback"]
+    malloc_sizes:     [["bg_size"]]
+
+
+  - function:         "background_at_tau"
+    malloc_pointers:  ["pvecback"]
+    malloc_sizes:     [["bg_size"]]
+
+  - function:         "background_functions"
+    malloc_pointers:  ["pvecback"]
+    malloc_sizes:     [["bg_size"]]
+    input_pointers:   ["pvecback_B"]
+
+  - function:         "background_output_data"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size"]]
+
+# ------------------------------ Thermodynamics ------------------------------
+thermodynamics:
+
+  - function:         "thermodynamics_at_z"
+    malloc_pointers:  ["pvecthermo"]
+    malloc_sizes:     [["th_size"]]
+    input_pointers:   ["pvecback"]
+
+  - function:         "thermodynamics_output_data"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size"]]
+
+# ------------------------------ Perturbations -------------------------------
+perturbations:
+
+  - function:         "perturbations_sources_at_tau"
+    malloc_pointers:  ["psource_at_tau"]
+    malloc_sizes:     [["k_size[index_md]"]]
+
+  - function:         "perturbations_sources_at_z"
+    malloc_pointers:  ["psource_at_z"]
+    malloc_sizes:     [["k_size[index_md]"]]
+
+  - function:         "perturbations_output_data_at_index_tau_class_format"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size_class_format[index_md]"]]
+
+  - function:         "perturbations_output_data_at_index_tau_camb_format"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size_camb_format[index_md]"]]
+
+  - function:         "perturbations_output_data_at_z_class_format"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size_class_format[index_md]"]]
+
+  - function:         "perturbations_output_data_at_z_camb_format"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size_camb_format[index_md]"]]
+
+# ------------------------------ Primordial -------------------------------
+primordial:
+
+  - function:         "primordial_spectrum_at_k"
+    malloc_pointers:  ["output"]
+    malloc_sizes:     [["ic_ic_size[index_md]"]]
+
+  - function:         "primordial_output_data"
+    malloc_pointers:  ["data"]
+    malloc_sizes:     [["data_size"]]
+
+# --------------------------------- Fourier ----------------------------------
+fourier:
+
+  - function:         "fourier_pk_at_z"
+    malloc_pointers:  ["out_pk", "out_pk_ic"]
+    malloc_sizes:     [["k_size"], []]
+    exact_malloc_sizes: [[], ["self._internal_struct.k_size*self._internal_struct.ic_ic_size"]]
+
+  - function:         "fourier_pks_at_z"
+    malloc_pointers:  ["out_pk_cb_ic", "out_pk_cb", "out_pk_ic", "out_pk"]
+    malloc_sizes:     [[], ["k_size"], [], ["k_size"]]
+    exact_malloc_sizes: [["self._internal_struct.k_size*self._internal_struct.ic_ic_size"], [], ["self._internal_struct.k_size*self._internal_struct.ic_ic_size"], []]
+
+  - function:         "fourier_pk_at_k_and_z"
+    malloc_pointers:  ["out_pk_ic"]
+    malloc_sizes:     [["ic_ic_size"]]
+
+  - function:         "fourier_pks_at_k_and_z"
+    malloc_pointers:  ["out_pk_ic", "out_pk_cb_ic"]
+    malloc_sizes:     [["ic_ic_size"], ["ic_ic_size"]]
+
+  - function:         "fourier_pks_at_kvec_and_zvec"
+    malloc_pointers:  ["out_pk", "out_pk_cb"]
+    exact_malloc_sizes: [["kvec_size*zvec_size"], ["kvec_size*zvec_size"]]
+    input_pointers:   ["kvec", "zvec"]
+
+# --------------------------------- Transfer ---------------------------------
+transfer:
+
+# There are no functions in this module that cotain a pointer which require memory allocation
+
+# --------------------------------- Harmonic ---------------------------------
+harmonic:
+
+  - function:         "harmonic_cl_at_l"
+    malloc_pointers:  ["cl", "cl_md", "cl_md_ic"]
+    malloc_sizes:     [["ct_size"], ["md_size", "ct_size"], ["md_size", "ic_ic_ct_size[index1]"]]
+
+  - function:         "harmonic_cl_table"
+    malloc_pointers:  ["cl_tot_table"]
+    exact_malloc_sizes: [["(lmax+1)*self._internal_struct.ct_size"]]
+
+  - function:         "harmonic_fast_pk_at_kvec_and_zvec"
+    malloc_pointers:  ["pk_tot_out", "pk_cb_tot_out"]
+    exact_malloc_sizes: [["kvec_size*zvec_size"], ["kvec_size*zvec_size"]]
+    input_pointers:   ["kvec", "zvec"]
+
+# --------------------------------- Lensing ----------------------------------
+lensing:
+
+  - function:         "lensing_cl_at_l"
+    malloc_pointers:  ["cl_lensed"]
+    malloc_sizes:     [["lt_size"]]
+
+  - function:         "lensing_cl_table"
+    malloc_pointers:  ["cl_tot_table"]
+    exact_malloc_sizes: [["(lmax+1)*self._internal_struct.lt_size"]]
+
+# ------------------------------- Distortions --------------------------------
+distortions:
+
+# There are no functions in this module that contain a pointer which require memory allocation
+
+
+# --------------------------------- Output -----------------------------------
+output:
+
+# There are no functions in this module that contain a pointer which require memory allocation
+
+# ---------------------------------- Precision ----------------------------------
+precision:
+
+# There are no functions in this module that contain a pointer which require memory allocation
