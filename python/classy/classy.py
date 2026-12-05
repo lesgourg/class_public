@@ -28,11 +28,11 @@ Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg
 # The documentation can be found at https://class-code.readthedocs.io                      #
 #                                                                                          #
 # Main difference between the old/new wrapper approaches:                                  #
-# - The old wrapper python/classy.pyx uses Cython and directly calls a few selected        #
-#   functions in the C code.                                                               #
-# - When the new wrapper is compiled, setup.py calls a script that parses all external     #
-#   functions in the C code and converts them to python using Cython. The Cython version   #
-#   of the C function can be seen in the semi-automatically-generated file                 #
+# - Old approach: the old wrapper python/classy.pyx used Cython and directly called a few  #
+#   selected functions in the C code.                                                      #
+# - New approach: each time classy is built, setup.py calls a script that parses all       #
+#   external functions in the C code and converts them to python using Cython. The Cython  #
+#   version of the C function can be seen in the semi-automatically-generated file         #
 #   python/classy/classy_auto.pyx. The new module python/classy/classy.py is in plain      #
 #   python, because it calls these already-translated functions.                           #
 #                                                                                          #
@@ -1147,7 +1147,10 @@ class Class(Class_auto):
 
         self.compute(["fourier"])
 
-        # z_axis_in_k_arr specifies the integer position of the z_axis wihtin the n-dimensional k_arr
+        if (self.pt.has_pk_matter == False):
+            raise CosmoSevereError("No power spectrum computed. You must add mPk to the list of outputs.")
+
+        # z_axis_in_k_arr specifies the integer position of the z_axis within the n-dimensional k_arr
         # Example: 1-d k_array -> z_axis_in_k_arr = 0
         # Example: 3-d k_array with z_axis being the first axis -> z_axis_in_k_arr = 0
         # Example: 3-d k_array with z_axis being the last axis  -> z_axis_in_k_arr = 2

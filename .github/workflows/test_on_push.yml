@@ -46,3 +46,46 @@ jobs:
       run: |
         cd main_class/python
         OMP_NUM_THREADS=16 TEST_LEVEL=1 nosetests -v -a test_scenario test_class.py --nologcapture --nocapture
+
+  # 'pip install classy' compiles the sdist on PyPI on every platform without a
+  # wheel. This job builds the sdist, installs it in a fresh venv and computes
+  # with the installed package, outside the checkout: a file missing from the
+  # sdist stops the install, and a data file missing from the package stops the
+  # computation (the source tree it was built from no longer exists).
+  sdist:
+    runs-on: [self-hosted]
+
+    steps:
+    - name: Checkout 🛎
+      uses: actions/checkout@v7
+      with:
+        path: main_class
+    # Both venvs and the sdist live in RUNNER_TEMP, which the runner empties
+    # after every job. twine checks the metadata, including that PyPI can
+    # render README.md, which is the project description there.
+    - name: Build the sdist
+      run: |
+        python3 -m venv "$RUNNER_TEMP/build_venv"
+        "$RUNNER_TEMP/build_venv/bin/python" -m pip install --upgrade pip build twine
+        "$RUNNER_TEMP/build_venv/bin/python" -m build --sdist --outdir "$RUNNER_TEMP/dist" main_class
+        "$RUNNER_TEMP/build_venv/bin/python" -m twine check --strict "$RUNNER_TEMP"/dist/*.tar.gz
+        ls -l "$RUNNER_TEMP"/dist
+    - name: Install the sdist in a fresh venv
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+        "$RUNNER_TEMP/venv/bin/python" -m pip install "$RUNNER_TEMP"/dist/*.tar.gz
+    # HyRec, BBN, heating and distortions read data files at runtime.
+    - name: Compute with the installed classy
+      run: |
+        cd "$RUNNER_TEMP"
+        "$RUNNER_TEMP/venv/bin/python" - <<'EOF'
+        import classy
+        print(classy.__file__, classy.__version__)
+        assert "site-packages" in classy.__file__, "classy is not the installed package"
+        c = classy.Class()
+        c.set({"output": "tCl pCl lCl mPk Sd", "lensing": "yes", "non_linear": "hmcode",
+               "recombination": "HyRec", "YHe": "BBN"})
+        c.compute()
+        print(c.get_current_derived_parameters(["YHe", "z_reio", "100*theta_s", "sigma8"]))
+        EOF

@@ -558,7 +558,7 @@ cdef class Class_auto:
 # classy_auto.pyx ends with the classes matching each        #
 # C-module's structure (Ba, Th, Pt, ...), exposing the       #
 # enums, variables and arrays of each struct, as well as     #
-# the C-module's external functions wrapped with cython      #
+# the C-module's external functions wrapped with cython.     #
 # Generated automatically by parsing the C code with         #
 # python/classy_auto_gen/generator/generate_structures.py    #
 ##############################################################

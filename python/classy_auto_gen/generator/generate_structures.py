@@ -1,9 +1,9 @@
 """
 Parses C header (.h) files and automatically generates the classes (Ba, Th, Pt, ...)
-matching each C-module's structure in classy_structures.pyx, exposing all enums and every
-non-pointer field in the main structs (plus the array properties defined in
-array_properties.yaml). The properties (self.ba, self.th, ...) are instances of
-(Ba, Th, ...). They are static and declared at the end of classy_basics.pyx.
+exposing the content of each C module in classy_structures.pyx, including all enums,
+all non-pointer fields in the C structures, selected pointer fields (defined in
+array_properties.yaml) from the same structures, and external functions.
+The properties (self.ba, self.th, ...) in classy_auto.pyx are instances of (Ba, Th, ...).
 Author: Fynn Janssen, July 2025, with later help from  JL, November 2026, Thomas Tram, December 2026, Nils Schöneberg, December 2026
 """
 
@@ -95,7 +95,7 @@ class Utils:
         # Set up the special pointers
         self.special_pointers = self.yaml_reader("special_pointers.yaml")
         self.test_special_pointers()
- 
+
     def delete_comments(self, content):
         # to properly read the file, we first need to remove all kinds of comments and other
         # things that are not relevant for the automatic generation
@@ -435,7 +435,7 @@ class Reader(Utils):
         """
         get chars as they need a special treatment for memory allocation
         """
-        
+
         values = input_function_args
 
         values = re.sub(r"\s*struct\s+\w+\s*\*\s*\w+\s*,\s*",  " ", values)            # remove structs
@@ -485,7 +485,7 @@ class Reader(Utils):
         """
         Store the processed functions in the buffer self.functions
         At the same time, we check the total list of dependencies
-        
+
         Since functions are so complicated, we split each into four major properties
         """
         all_dependencies = set()
@@ -641,7 +641,7 @@ class Writer(Reader):
                 raise ClassyError(
                     f"\n\n\033[1;31mNot a valid data_type: '{data_type}'\n"
                     "To use this data type, it needs to be included in the data_type_list and in the pattern_dict() function.\033[0m")
-        
+
         struct_count = 0
         for typ, text in self.assembled_structures:
           if typ!="struct":
@@ -746,8 +746,8 @@ class Writer(Reader):
         self.write_struct_contents(filehandle, module)
         self.write_array_properties(filehandle, module)
         self.write_functions(filehandle, module)
- 
- 
+
+
     def write_decalerations(self, pyx_file, pointer_pattern_match, char_pattern_match, module, structure_name, indent=""):
         """
         declare the pointers and variables inside the function for two different cases:
@@ -1129,7 +1129,7 @@ with open(structures_file_dir, "w") as structures_file:
         "# classy_auto.pyx ends with the classes matching each        #",
         "# C-module's structure (Ba, Th, Pt, ...), exposing the       #",
         "# enums, variables and arrays of each struct, as well as     #",
-        "# the C-module's external functions wrapped with cython      #",
+        "# the C-module's external functions wrapped with cython.     #",
         "# Generated automatically by parsing the C code with         #",
         "# python/classy_auto_gen/generator/generate_structures.py    #",
         "##############################################################",
@@ -1139,4 +1139,3 @@ with open(structures_file_dir, "w") as structures_file:
     for hdr_file in header_files:
       writer.read_write_entire_module(structures_file, hdr_file[0])
       print(f"Generated structures for \033[92m{hdr_file[0]}\033[0m.")
-

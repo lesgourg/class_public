@@ -15,7 +15,8 @@ dirname     = os.path.dirname(__file__)
 # Automatically generate the wrapper by calling the subscripts:
 # generate_sizes:       generates classy_sizes.py
 # generate_pxd:         generates cclassy_auto.pxd
-# generate_structures:  generates classy_structures.pyx (classes mirroring C structures)
+# generate_structures:  generates classy_structures.pyx (classes exposing
+#                       the C enums, structures and functions)
 # generate_pyx:         merges classy_basics.pyx and classy_structures.pyx into classy_auto.pyx
 
 

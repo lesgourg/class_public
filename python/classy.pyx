@@ -15,7 +15,7 @@ Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg
 ############################################################################################
 #                    THIS IS THE *OLD* PYTHON WRAPPER OF CLASS                             #
 #                                                                                          #
-# It was created in 2012 and constantly updated until 2026, v3.4.4, but not since then.    #
+# It was created in 2012 and constantly updated until 2026, v3.4.5, but not since then.    #
 #                                                                                          #
 # Since v3.4.5, the new, maintained wrapper of CLASS is python/classy/classy.py            #
 # The new wrapper is fully compatible with the old one. It includes all the functions      #

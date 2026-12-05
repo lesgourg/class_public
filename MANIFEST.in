@@ -1,0 +1,16 @@
+# The sdist must hold everything 'pip install' needs besides the package python/classy:
+# setup.py regenerates the Cython wrapper from the C headers (python/classy_auto_gen)
+# and builds libclass.a with the Makefile; the data files in external/ are copied
+# into the package.
+include Makefile
+graft include
+graft source
+graft tools
+graft main
+graft external
+prune external/RealSpaceInterface
+graft python/classy_auto_gen
+prune python/classy_auto_gen/generated
+include python/classy_auto_gen/generated/README
+include python/classy/cclassy_auto.pxd
+global-exclude *.o *.opp *.a *.so *.py[cod]
