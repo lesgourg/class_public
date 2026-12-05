@@ -300,12 +300,14 @@ struct primordial {
 
   short primordial_verbose; /**< flag regulating the amount of information sent to standard output (none if set to zero) */
 
-  //@}
+  int number_of_titles; /**< who many entries are written in the title string in primordial_output_titles() */
+  int data_size; /**< size of the vector returned by primordial_output_data() */
 
   ErrorMsg error_message; /**< zone for writing error messages */
 
   short is_allocated; /**< flag is set to true if allocated */
 
+  //@}
 };
 
 struct primordial_inflation_parameters_and_workspace {
@@ -351,6 +353,17 @@ extern "C" {
                                double k,
                                double * pk
                                );
+
+  // autowrapper: moved here to expose as external function
+  int primordial_output_titles(struct perturbations * ppt,
+                               struct primordial * ppm,
+                               char titles[_MAXTITLESTRINGLENGTH_]
+                               );
+
+  // autowrapper: moved here to expose as external function
+  int primordial_output_data(struct perturbations * ppt,
+                             struct primordial * ppm,
+                             double *data);
 
   int primordial_init(
                       struct precision  * ppr,
@@ -511,16 +524,6 @@ extern "C" {
                                         struct perturbations * ppt,
                                         struct primordial * ppm
                                         );
-
-  int primordial_output_titles(struct perturbations * ppt,
-                               struct primordial * ppm,
-                               char titles[_MAXTITLESTRINGLENGTH_]
-                               );
-
-  int primordial_output_data(struct perturbations * ppt,
-                             struct primordial * ppm,
-                             int number_of_titles,
-                             double *data);
 #ifdef __cplusplus
 }
 #endif

@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file output.c Documented output module
  *
  * Julien Lesgourgues, 26.08.2010
@@ -7,88 +26,12 @@
  * The following functions can be called from other modules or from the main:
  *
  * -# output_init() (must be called after harmonic_init())
- * -# output_total_cl_at_l() (can be called even before output_init())
  *
  * No memory needs to be deallocated after that,
  * hence there is no output_free() routine like in other modules.
  */
 
 #include "output.h"
-
-int output_total_cl_at_l(
-                         struct harmonic * phr,
-                         struct lensing * ple,
-                         struct output * pop,
-                         int l,
-                         double * cl
-                         ){
-
-  double ** cl_md_ic; /* array with argument
-                         cl_md_ic[index_md][index_ic1_ic2*phr->ct_size+index_ct] */
-
-  double ** cl_md;    /* array with argument
-                         cl_md[index_md][index_ct] */
-
-  int index_md;
-
-  if (ple->has_lensed_cls == _TRUE_) {
-    class_call(lensing_cl_at_l(ple,
-                               l,
-                               cl),
-               ple->error_message,
-               pop->error_message);
-  }
-  else {
-
-    class_alloc(cl_md_ic,
-                phr->md_size*sizeof(double *),
-                pop->error_message);
-
-    class_alloc(cl_md,
-                phr->md_size*sizeof(double *),
-                pop->error_message);
-
-    for (index_md = 0; index_md < phr->md_size; index_md++) {
-
-      if (phr->md_size > 1)
-
-        class_alloc(cl_md[index_md],
-                    phr->ct_size*sizeof(double),
-                    ple->error_message);
-
-      if (phr->ic_size[index_md] > 1)
-
-        class_alloc(cl_md_ic[index_md],
-                    phr->ic_ic_size[index_md]*phr->ct_size*sizeof(double),
-                    ple->error_message);
-    }
-
-    class_call(harmonic_cl_at_l(phr,
-                                (double)l,
-                                cl,
-                                cl_md,
-                                cl_md_ic),
-               phr->error_message,
-               pop->error_message);
-
-    for (index_md = 0; index_md < phr->md_size; index_md++) {
-
-      if (phr->md_size > 1)
-        free(cl_md[index_md]);
-
-      if (phr->ic_size[index_md] > 1)
-        free(cl_md_ic[index_md]);
-
-    }
-
-    free(cl_md_ic);
-    free(cl_md);
-
-  }
-
-  return _SUCCESS_;
-
-}
 
 /**
  * This routine writes the output in files.
@@ -249,6 +192,93 @@ int output_init(
     class_call(output_distortions(psd,pop),
                pop->error_message,
                pop->error_message);
+  }
+
+  return _SUCCESS_;
+
+}
+
+/**
+ * This routines returns the total \f$ C_l\f$'s of each type (summed
+ * over modes and initial conditions) for a given l.  These \f$
+ * C_l\f$'s are the lensed ones if available, or raw ones otherwise.
+ *
+ * @param phr Input: pointer to harmonic structure
+ * @param ple Input: pointer to lensing structure
+ * @param pop Input: pointer to output structure
+ * @param l   Input: multipole l
+ * @param cl  Output: Cl for each type (temperature, polarisation, ...)
+ */
+
+int output_total_cl_at_l(
+                         struct harmonic * phr,
+                         struct lensing * ple,
+                         struct output * pop,
+                         int l,
+                         double * cl
+                         ){
+
+  double ** cl_md_ic; /* array with argument
+                         cl_md_ic[index_md][index_ic1_ic2*phr->ct_size+index_ct] */
+
+  double ** cl_md;    /* array with argument
+                         cl_md[index_md][index_ct] */
+
+  int index_md;
+
+  if (ple->has_lensed_cls == _TRUE_) {
+    class_call(lensing_cl_at_l(ple,
+                               l,
+                               cl),
+               ple->error_message,
+               pop->error_message);
+  }
+  else {
+
+    class_alloc(cl_md_ic,
+                phr->md_size*sizeof(double *),
+                pop->error_message);
+
+    class_alloc(cl_md,
+                phr->md_size*sizeof(double *),
+                pop->error_message);
+
+    for (index_md = 0; index_md < phr->md_size; index_md++) {
+
+      if (phr->md_size > 1)
+
+        class_alloc(cl_md[index_md],
+                    phr->ct_size*sizeof(double),
+                    ple->error_message);
+
+      if (phr->ic_size[index_md] > 1)
+
+        class_alloc(cl_md_ic[index_md],
+                    phr->ic_ic_size[index_md]*phr->ct_size*sizeof(double),
+                    ple->error_message);
+    }
+
+    class_call(harmonic_cl_at_l(phr,
+                                (double)l,
+                                cl,
+                                cl_md,
+                                cl_md_ic),
+               phr->error_message,
+               pop->error_message);
+
+    for (index_md = 0; index_md < phr->md_size; index_md++) {
+
+      if (phr->md_size > 1)
+        free(cl_md[index_md]);
+
+      if (phr->ic_size[index_md] > 1)
+        free(cl_md_ic[index_md]);
+
+    }
+
+    free(cl_md_ic);
+    free(cl_md);
+
   }
 
   return _SUCCESS_;
@@ -1227,16 +1257,12 @@ int output_background(
 
   char titles[_MAXTITLESTRINGLENGTH_]={0};
   double * data;
-  int size_data, number_of_titles;
 
   class_call(background_output_titles(pba,titles),
              pba->error_message,
              pop->error_message);
-  number_of_titles = get_number_of_titles(titles);
-  size_data = number_of_titles*pba->bt_size;
-  class_alloc(data,sizeof(double)*size_data,pop->error_message);
+  class_alloc(data,sizeof(double)*pba->data_size,pop->error_message);
   class_call(background_output_data(pba,
-                                    number_of_titles,
                                     data),
              pba->error_message,
              pop->error_message);
@@ -1259,7 +1285,7 @@ int output_background(
   output_print_data(backfile,
                     titles,
                     data,
-                    size_data);
+                    pba->data_size);
 
   free(data);
   fclose(backfile);
@@ -1278,17 +1304,13 @@ int output_thermodynamics(
   FILE * thermofile;
   char titles[_MAXTITLESTRINGLENGTH_]={0};
   double * data;
-  int size_data, number_of_titles;
 
   class_call(thermodynamics_output_titles(pba,pth,titles),
              pth->error_message,
              pop->error_message);
-  number_of_titles = get_number_of_titles(titles);
-  size_data = number_of_titles*pth->tt_size;
-  class_alloc(data,sizeof(double)*size_data,pop->error_message);
+  class_alloc(data,sizeof(double)*pth->data_size,pop->error_message);
   class_call(thermodynamics_output_data(pba,
                                         pth,
-                                        number_of_titles,
                                         data),
              pth->error_message,
              pop->error_message);
@@ -1324,7 +1346,7 @@ int output_thermodynamics(
   output_print_data(thermofile,
                     titles,
                     data,
-                    size_data);
+                    pth->data_size);
 
   free(data);
   fclose(thermofile);
@@ -1402,19 +1424,15 @@ int output_primordial(
   FILE * out;
   char titles[_MAXTITLESTRINGLENGTH_]={0};
   double * data;
-  int size_data, number_of_titles;
 
   class_sprintf(file_name,"%s%s",pop->root,"primordial_Pk.dat");
 
   class_call(primordial_output_titles(ppt,ppm,titles),
              ppm->error_message,
              pop->error_message);
-  number_of_titles = get_number_of_titles(titles);
-  size_data = number_of_titles*ppm->lnk_size;
-  class_alloc(data,sizeof(double)*size_data,pop->error_message);
+  class_alloc(data,sizeof(double)*ppm->data_size,pop->error_message);
   class_call(primordial_output_data(ppt,
                                     ppm,
-                                    number_of_titles,
                                     data),
              ppm->error_message,
              pop->error_message);
@@ -1427,7 +1445,7 @@ int output_primordial(
   output_print_data(out,
                     titles,
                     data,
-                    size_data);
+                    ppm->data_size);
 
   free(data);
   fclose(out);

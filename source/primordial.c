@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file primordial.c Documented primordial module.
  *
  * Julien Lesgourgues, 24.08.2010
@@ -170,6 +189,39 @@ int primordial_spectrum_at_k(
       }
     }
   }
+
+  return _SUCCESS_;
+
+}
+
+int primordial_output_titles(struct perturbations * ppt,
+                             struct primordial * ppm,
+                             char titles[_MAXTITLESTRINGLENGTH_]
+                             ){
+  class_store_columntitle(titles,"k [1/Mpc]",_TRUE_);
+  class_store_columntitle(titles,"P_scalar(k)",_TRUE_);
+  class_store_columntitle(titles,"P_tensor(k)",ppt->has_tensors);
+
+  return _SUCCESS_;
+
+}
+
+int primordial_output_data(struct perturbations * ppt,
+                           struct primordial * ppm,
+                           double *data){
+
+  int index_k, storeidx;
+  double *dataptr;
+
+  for (index_k=0; index_k<ppm->lnk_size; index_k++) {
+    dataptr = data + index_k*ppm->number_of_titles;
+    storeidx = 0;
+
+    class_store_double(dataptr, exp(ppm->lnk[index_k]), _TRUE_,storeidx);
+    class_store_double(dataptr, exp(ppm->lnpk[ppt->index_md_scalars][index_k]), _TRUE_,storeidx);
+    class_store_double(dataptr, exp(ppm->lnpk[ppt->index_md_tensors][index_k]), ppt->has_tensors,storeidx);
+  }
+
 
   return _SUCCESS_;
 
@@ -408,6 +460,9 @@ int primordial_init(
 
   }
 
+  /** - Store the size of the vector returned by primordial_output_data() */
+  ppm->data_size = ppm->number_of_titles * ppm->lnk_size;
+
   /** - compute second derivative of each \f$ \ln{P_k} \f$ versus lnk with spline, in view of interpolation */
 
   for (index_md = 0; index_md < ppm->md_size; index_md++) {
@@ -613,6 +668,8 @@ int primordial_indices(
                        ) {
 
   int index_md;
+  /* a string used to test the function primordial_output_titles() and count the number of entries */
+  char primordial_titles[_MAXTITLESTRINGLENGTH_]={0};
 
   ppm->md_size = ppt->md_size;
 
@@ -646,6 +703,12 @@ int primordial_indices(
 
 
   }
+
+  /* -> count quantities returned by the function primordial_output_data() */
+  class_call(primordial_output_titles(ppt,ppm,primordial_titles),
+             ppm->error_message,
+             ppm->error_message);
+  ppm->number_of_titles = get_number_of_titles(primordial_titles);
 
   return _SUCCESS_;
 
@@ -3376,38 +3439,4 @@ int primordial_external_spectrum_init(
     ppm->is_non_zero[ppt->index_md_tensors][ppt->index_ic_ten] = _TRUE_;
 
   return _SUCCESS_;
-}
-
-int primordial_output_titles(struct perturbations * ppt,
-                             struct primordial * ppm,
-                             char titles[_MAXTITLESTRINGLENGTH_]
-                             ){
-  class_store_columntitle(titles,"k [1/Mpc]",_TRUE_);
-  class_store_columntitle(titles,"P_scalar(k)",_TRUE_);
-  class_store_columntitle(titles,"P_tensor(k)",ppt->has_tensors);
-
-  return _SUCCESS_;
-
-}
-
-int primordial_output_data(struct perturbations * ppt,
-                           struct primordial * ppm,
-                           int number_of_titles,
-                           double *data){
-
-  int index_k, storeidx;
-  double *dataptr;
-
-  for (index_k=0; index_k<ppm->lnk_size; index_k++) {
-    dataptr = data + index_k*number_of_titles;
-    storeidx = 0;
-
-    class_store_double(dataptr, exp(ppm->lnk[index_k]), _TRUE_,storeidx);
-    class_store_double(dataptr, exp(ppm->lnpk[ppt->index_md_scalars][index_k]), _TRUE_,storeidx);
-    class_store_double(dataptr, exp(ppm->lnpk[ppt->index_md_tensors][index_k]), ppt->has_tensors,storeidx);
-  }
-
-
-  return _SUCCESS_;
-
 }

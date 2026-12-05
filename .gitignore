@@ -14,3 +14,6 @@ RealSpaceInterface/cache/
 .DS_Store
 doc/manual/html
 doc/manual/latex
+python/classy/classy_auto.cpp
+python/classy_auto_gen/generated/classy_sizes.py
+python/classy_auto_gen/generated/classy_structures.pyx

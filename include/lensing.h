@@ -109,6 +109,12 @@ extern "C" {
                       double * cl_lensed
                       );
 
+  int lensing_cl_table(
+                       struct lensing * ple,
+                       int lmax,
+                       double * cl_tot_table
+                       );
+
   int lensing_init(
                    struct precision * ppr,
                    struct perturbations * ppt,

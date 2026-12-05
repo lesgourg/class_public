@@ -1,3 +1,22 @@
+/* ===================================================================== */
+/* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
+/* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/*                                                                       */
+/*  This library is free software; you can redistribute it and/or        */
+/*  modify it under the terms of the GNU Lesser General Public           */
+/*  License as published by the Free Software Foundation; either         */
+/*  version 3 of the License, or (at your option) any later version.     */
+/*                                                                       */
+/*  This library is distributed in the hope that it will be useful,      */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of       */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU    */
+/*  Lesser General Public License for more details.                      */
+/*                                                                       */
+/*  You should have received a copy of the GNU Lesser General Public     */
+/*  License along with this library;                                     */
+/*  if not, see <https://www.gnu.org/licenses/>.                         */
+/* ===================================================================== */
+
 /** @file harmonic.c Documented harmonic module
  *
  * Julien Lesgourgues, 1.11.2019
@@ -101,11 +120,11 @@ int harmonic_cl_at_l(
                                               phr->l_size[index_md],
                                               phr->cl[index_md],
                                               phr->ddcl[index_md],
-                                              phr->ic_ic_size[index_md]*phr->ct_size,
+                                              phr->ic_ic_ct_size[index_md],
                                               l,
                                               &last_index,
                                               cl_md_ic[index_md],
-                                              phr->ic_ic_size[index_md]*phr->ct_size,
+                                              phr->ic_ic_ct_size[index_md],
                                               phr->error_message),
                      phr->error_message,
                      phr->error_message);
@@ -182,11 +201,11 @@ int harmonic_cl_at_l(
                                               phr->l_size[index_md],
                                               phr->cl[index_md],
                                               phr->ddcl[index_md],
-                                              phr->ic_ic_size[index_md]*phr->ct_size,
+                                              phr->ic_ic_ct_size[index_md],
                                               l,
                                               &last_index,
                                               cl_md_ic[index_md],
-                                              phr->ic_ic_size[index_md]*phr->ct_size,
+                                              phr->ic_ic_ct_size[index_md],
                                               phr->error_message),
                      phr->error_message,
                      phr->error_message);
@@ -243,6 +262,131 @@ int harmonic_cl_at_l(
 
   return _SUCCESS_;
 
+}
+
+/**
+ * Computes the C_l's for all multipoles up to lmax at once and stores them in a single table.
+ *
+ * Unlike harmonic_cl_at_l, this function only deals with the total C_l's
+ * (summed over all modes and intiial conditions) of each requested type (TT, TE, EE, etc.).
+ * Rows l=0 and l=1 of the table are left at zero by convention.
+ *
+ * @param phr            Input: pointer to harmonic structure
+ * @param lmax           Input: maximum multipole
+ * @param cl_tot_table   Output: array cl_tot_table[l*phr->ct_size+index_ct]
+ * @return the error status
+ */
+
+int harmonic_cl_table(
+                     struct harmonic * phr,
+                     int lmax,
+                     double * cl_tot_table /* array cl_tot_table[l*phr->ct_size+index_ct], size (lmax+1)*phr->ct_size, must be allocated by caller */
+                     ) {
+
+  /** - define local variables */
+
+  int ell;
+  int index_md;
+  int index_ct;
+
+  double ** cl_md = NULL;    /* array cl_md[index_md][index_ct] */
+  double ** cl_md_ic = NULL; /* array cl_md_ic[index_md][index_ic1_ic2*phr->ct_size+index_ct] */
+
+  /** - allocate the per-mode / per-IC work arrays once, outside the loop over l */
+
+  class_calloc(cl_md, phr->md_size, sizeof(double*), phr->error_message);
+  class_calloc(cl_md_ic, phr->md_size, sizeof(double*), phr->error_message);
+  for (index_md=0; index_md<phr->md_size; index_md++) {
+    class_calloc(cl_md[index_md], phr->ct_size, sizeof(double), phr->error_message);
+    class_calloc(cl_md_ic[index_md], phr->ic_ic_ct_size[index_md], sizeof(double), phr->error_message);
+  }
+
+  /** - rows l=0 and l=1 are left at zero by convention */
+
+  for (ell=0; ell<lmax+1; ell++)
+    for (index_ct=0; index_ct<phr->ct_size; index_ct++)
+      cl_tot_table[ell*phr->ct_size+index_ct] = 0.;
+
+  /** - loop over multipoles l = 2..lmax */
+
+  for (ell=2; ell<lmax+1; ell++) {
+    class_call(harmonic_cl_at_l(phr,
+                                (double)ell,
+                                &(cl_tot_table[ell*phr->ct_size]),
+                                cl_md,
+                                cl_md_ic),
+               phr->error_message,
+               phr->error_message);
+  }
+
+  /** - free work arrays */
+
+  for (index_md=0; index_md<phr->md_size; index_md++) {
+    free(cl_md[index_md]);
+    free(cl_md_ic[index_md]);
+  }
+  free(cl_md);
+  free(cl_md_ic);
+
+  return _SUCCESS_;
+
+}
+
+/**
+ * Return the P(k,z) for a grid of (k_i,z_j) passed in input,
+ * for all available pk types (_m, _cb),
+ * either linear or nonlinear depending on input.
+ *
+ * This function is deprecated since v2.8. Try using fourier_pks_at_kvec_and_zvec() instead.
+ *
+ * @param pba            Input: pointer to background structure
+ * @param phr            Input: pointer to harmonic structure
+ * @param kvec           Input: array of wavenumbers in ascending order (in 1/Mpc)
+ * @param kvec_size      Input: size of array of wavenumbers
+ * @param zvec           Input: array of redshifts in arbitrary order
+ * @param zvec_size      Input: size of array of redshifts
+ * @param pk_tot_out     Output: P(k_i,z_j) for total matter (if available) in Mpc**3
+ * @param pk_cb_tot_out  Output: P_cb(k_i,z_j) for cdm+baryons (if available) in Mpc**3
+ * @param nonlinear      Input: _TRUE_ or _FALSE_ (to output nonlinear or linear P(k,z))
+ * @return the error status
+ */
+
+int harmonic_fast_pk_at_kvec_and_zvec(
+                                      struct background * pba,
+                                      struct harmonic * phr,
+                                      double * kvec,
+                                      int kvec_size,
+                                      double * zvec,
+                                      int zvec_size,
+                                      double * pk_tot_out, // pk_tot_out[index_zvec*kvec_size+index_kvec],
+                                                           // already allocated
+                                                           //(or NULL if user knows there is no _m output)
+                                      double * pk_cb_tot_out, // idem
+                                      int nonlinear
+                                      ) {
+  enum pk_outputs pk_output;
+
+  fprintf(stderr," -> [WARNING:] You are calling the function harmonic_fast_pks_at_kvec_and_zvec() which is deprecated since v2.8. It will soon be removed. Use fourier_pk_at_kvec_and_zvec() instead.\n");
+
+  if (nonlinear == _TRUE_)
+    pk_output = pk_nonlinear;
+  else
+    pk_output = pk_linear;
+
+  class_call(fourier_pks_at_kvec_and_zvec(
+                                          pba,
+                                          phr->pfo,
+                                          pk_output,
+                                          kvec,
+                                          kvec_size,
+                                          zvec,
+                                          zvec_size,
+                                          pk_tot_out,
+                                          pk_cb_tot_out),
+             phr->pfo->error_message,
+             phr->error_message);
+
+  return _SUCCESS_;
 }
 
 /**
@@ -356,6 +500,7 @@ int harmonic_free(
     free(phr->is_non_zero);
     free(phr->ic_size);
     free(phr->ic_ic_size);
+    free(phr->ic_ic_ct_size);
 
   }
   phr->is_allocated = _FALSE_;
@@ -398,6 +543,11 @@ int harmonic_indices(
   class_alloc(phr->ic_ic_size,
               sizeof(int)*phr->md_size,
               phr->error_message);
+
+  class_calloc(phr->ic_ic_ct_size,
+               phr->md_size,
+               sizeof(int),
+               phr->error_message);
 
   class_alloc(phr->is_non_zero,
               sizeof(short *)*phr->md_size,
@@ -573,6 +723,7 @@ int harmonic_indices(
     class_alloc(phr->l_max_ct,sizeof(int*)*phr->md_size,phr->error_message);
     for (index_md=0; index_md<phr->md_size; index_md++) {
       class_calloc(phr->l_max_ct[index_md],phr->ct_size,sizeof(int),phr->error_message);
+      phr->ic_ic_ct_size[index_md] = phr->ic_ic_size[index_md] * phr->ct_size;
     }
 
     if (ppt->has_scalars == _TRUE_) {
@@ -826,7 +977,7 @@ int harmonic_cls(
     class_call(array_spline_table_lines(phr->l,
                                         phr->l_size[index_md],
                                         phr->cl[index_md],
-                                        phr->ic_ic_size[index_md]*phr->ct_size,
+                                        phr->ic_ic_ct_size[index_md],
                                         phr->ddcl[index_md],
                                         _SPLINE_EST_DERIV_,
                                         phr->error_message),
@@ -1565,63 +1716,6 @@ int harmonic_pk_nl_at_k_and_z(
 
   return _SUCCESS_;
 
-}
-
-/**
- * Return the P(k,z) for a grid of (k_i,z_j) passed in input,
- * for all available pk types (_m, _cb),
- * either linear or nonlinear depending on input.
- *
- * This function is deprecated since v2.8. Try using fourier_pks_at_kvec_and_zvec() instead.
- *
- * @param pba            Input: pointer to background structure
- * @param phr            Input: pointer to harmonic structure
- * @param kvec           Input: array of wavenumbers in ascending order (in 1/Mpc)
- * @param kvec_size      Input: size of array of wavenumbers
- * @param zvec           Input: array of redshifts in arbitrary order
- * @param zvec_size      Input: size of array of redshifts
- * @param pk_tot_out     Output: P(k_i,z_j) for total matter (if available) in Mpc**3
- * @param pk_cb_tot_out  Output: P_cb(k_i,z_j) for cdm+baryons (if available) in Mpc**3
- * @param nonlinear      Input: _TRUE_ or _FALSE_ (to output nonlinear or linear P(k,z))
- * @return the error status
- */
-
-int harmonic_fast_pk_at_kvec_and_zvec(
-                                      struct background * pba,
-                                      struct harmonic * phr,
-                                      double * kvec,
-                                      int kvec_size,
-                                      double * zvec,
-                                      int zvec_size,
-                                      double * pk_tot_out, // pk_tot_out[index_zvec*kvec_size+index_kvec],
-                                                           // already allocated
-                                                           //(or NULL if user knows there is no _m output)
-                                      double * pk_cb_tot_out, // idem
-                                      int nonlinear
-                                      ) {
-  enum pk_outputs pk_output;
-
-  fprintf(stderr," -> [WARNING:] You are calling the function harmonic_fast_pks_at_kvec_and_zvec() which is deprecated since v2.8. It will soon be removed. Use fourier_pk_at_kvec_and_zvec() instead.\n");
-
-  if (nonlinear == _TRUE_)
-    pk_output = pk_nonlinear;
-  else
-    pk_output = pk_linear;
-
-  class_call(fourier_pks_at_kvec_and_zvec(
-                                          pba,
-                                          phr->pfo,
-                                          pk_output,
-                                          kvec,
-                                          kvec_size,
-                                          zvec,
-                                          zvec_size,
-                                          pk_tot_out,
-                                          pk_cb_tot_out),
-             phr->pfo->error_message,
-             phr->error_message);
-
-  return _SUCCESS_;
 }
 
 /**

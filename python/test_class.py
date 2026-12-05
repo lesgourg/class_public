@@ -82,8 +82,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 import os
 import shutil
+import sys
 import tempfile
 import unittest
+
+# These lines ensure that the script first tries to use the classy version
+# installed by pip rather than searching for a package in the python/ directory
+_here = os.path.dirname(os.path.realpath(__file__))
+_original_path = sys.path.copy()
+try:
+    sys.path = [p for p in sys.path if p and p != _here]
+    import classy
+finally:
+    sys.path = _original_path
 
 from classy import Class
 from classy import CosmoSevereError
@@ -427,7 +438,7 @@ class TestClass(unittest.TestCase):
                           self.assertIsNotNone(cl, "raw_cl returned nothing")
                           self.assertEqual(cl_length, 101, "raw_cl returned wrong size")
                 if elem == 'mPk':
-                    pk = self.cosmo.pk(0.1, 0)
+                    pk = self.cosmo.get_pk_all(0.1, 0)
                     self.assertIsNotNone(pk, "pk returned nothing")
             # Negative tests of output functions
             if not any([elem in cl_dict for elem in output.split()]):
@@ -435,7 +446,7 @@ class TestClass(unittest.TestCase):
                 self.assertRaises(CosmoSevereError, self.cosmo.raw_cl, 100)
             if 'mPk' not in output.split():
                 # testing absence of mPk
-                self.assertRaises(CosmoSevereError, self.cosmo.pk, 0.1, 0)
+                self.assertRaises(CosmoSevereError, self.cosmo.get_pk_all, 0.1, 0)
 
         # Without output, CLASS computes no perturbations and does not read
         # 'gauge' (unread input is an error), so there is no Newtonian run.
@@ -779,8 +790,8 @@ class TestClass(unittest.TestCase):
             if self.scenario['output'].find('mPk') != -1:
                 # testing equality of Pk
                 k = np.logspace(-2, log10(self.scenario['P_k_max_1/Mpc']), 50)
-                reference_pk = np.array([reference.pk(elem, 0) for elem in k])
-                candidate_pk = np.array([candidate.pk(elem, 0) for elem in k])
+                reference_pk = np.array([reference.get_pk_all(elem, 0) for elem in k])
+                candidate_pk = np.array([candidate.get_pk_all(elem, 0) for elem in k])
                 try:
                     np.testing.assert_allclose(
                         reference_pk,

@@ -1,0 +1,6 @@
+The directory python/classy_auto_gen/generated/ is empty
+in the CLASS distribution. However, it gets filled at each
+build with automatically generated files like
+classy_sizes.py and classy_structures.pyx,
+which contain intermediate steps for the generation of the
+semi-automatic-generated wrapper classy_auto.pyx.

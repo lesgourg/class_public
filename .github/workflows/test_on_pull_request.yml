@@ -35,6 +35,10 @@ jobs:
     # pip builds from the top-level setup.py and pyproject.toml (python/setup.py
     # is not used), so the reference is renamed there, and in classy.pyx, which
     # looked up the data files of the package 'classy' until it used __package__.
+    # setup.py is renamed line by line, for the old wrapper (extension
+    # classy._classy) and the new one (classy.classy_auto, sources in
+    # python/classy/, which keeps its name); classy.py imports classy_auto
+    # relatively, and both wrappers find their data files through __package__.
     # The reference is installed before the pull request's classy: if the renaming
     # ever stops working, classy is the pull request's build and the import of
     # classyref fails.
@@ -42,8 +46,12 @@ jobs:
       run: |
         cd ref_class
         sed -i.bak -e 's/"classy\._classy"/"classyref._classy"/' \
-                   -e "s/'classy'/'classyref'/g" \
-                   -e 's/"classy"/"classyref"/g' setup.py
+                   -e 's/"classy\.classy_auto"/"classyref.classy_auto"/' \
+                   -e 's/packages = \["classy"\]/packages = ["classyref"]/' \
+                   -e 's/package_dir={"classy"/package_dir={"classyref"/' \
+                   -e "s/package_data={'classy'/package_data={'classyref'/" \
+                   -e 's/self\.build_lib, "classy", "external"/self.build_lib, "classyref", "external"/' \
+                   -e "s/name='classy'/name='classyref'/" setup.py
         sed -i.bak "s/files('classy')/files('classyref')/" python/classy.pyx
         sed -i.bak 's/^name = "classy"$/name = "classyref"/' pyproject.toml
         pip install .

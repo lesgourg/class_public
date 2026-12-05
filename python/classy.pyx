@@ -1,16 +1,50 @@
 """
 .. module:: classy
-    :synopsis: Python wrapper around CLASS
-.. moduleauthor:: Karim Benabed <benabed@iap.fr>
+    :synopsis: Old python wrapper around CLASS
 .. moduleauthor:: Benjamin Audren <benjamin.audren@epfl.ch>
-.. moduleauthor:: Julien Lesgourgues <lesgourg@cern.ch>
+.. moduleauthor:: Karim Benabed <benabed@iap.fr>
+.. moduleauthor:: Julien Lesgourgues <lesgourg@physik.rwth-aachen.de>
 
-This module defines a class called Class. It is used with Monte Python to
-extract cosmological parameters.
-
-# JL 14.06.2017: TODO: check whether we should free somewhere the allocated fc.filename and titles, data (4 times)
-
+This module, classy, defines a class called Class,
+used to run and extract CLASS results.
+CLASS is a cosmological theory code described at https://class-code.net
+The classy documentation can be found at https://class-code.readthedocs.io
+Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg
 """
+
+############################################################################################
+#                    THIS IS THE *OLD* PYTHON WRAPPER OF CLASS                             #
+#                                                                                          #
+# It was created in 2012 and constantly updated until 2026, v3.4.5, but not since then.    #
+#                                                                                          #
+# Since v3.4.5, the new, maintained wrapper of CLASS is python/classy/classy.py            #
+# The new wrapper is fully compatible with the old one. It includes all the functions      #
+# of the old wrapper with the same syntax.                                                 #
+#                                                                                          #
+# The old wrapper can still be used by editing setup.py, changing the commented line       #
+# at the beginning, and re-building classy with 'pip3 install .'                           #
+# After the build, both the old and new wrapper provide a python module called 'classy'.   #
+#                                                                                          #
+# The documentation can be found at https://class-code.readthedocs.io                      #
+#                                                                                          #
+# Main difference between the old/new wrapper approaches:                                  #
+# - The old wrapper python/classy.pyx uses Cython and directly calls a few selected        #
+#   functions in the C code.                                                               #
+# - When the new wrapper is compiled, setup.py calls a script that parses all external     #
+#   functions in the C code and converts them to python using Cython. The Cython version   #
+#   of the C function can be seen in the semi-automatically-generated file                 #
+#   python/classy/classy_auto.pyx. The new module python/classy/classy.py is in plain      #
+#   python, because it calls these already-translated functions.                           #
+#                                                                                          #
+# With the old wrapper, only the functions defined in python/classy.pyx are available.     #
+# With the new wrapper, in addition, all external CLASS functions are exposed to the user. #
+#                                                                                          #
+# The old wrapper was initially written and developped by Benjamin Audren,                 #
+# under the precious guidance of Karim Benabed and some supervision from JL.               #
+# It was further developped by the main CLASS authors, JL, Thomas Tram, Nils Schoeneberg,  #
+# with additional contributions from many folks from the CLASS community.                  #
+############################################################################################
+
 from math import exp,log
 import numpy as np
 from os.path import abspath, dirname
@@ -323,9 +357,13 @@ cdef class Class:
     def state(self):
       return True
 
-    ###############################################################
-    # Now we can start with the actual code describing the classy #
-    ###############################################################
+    def which_wrapper(self):
+      """Print a message identifying which wrapper this classy is built on."""
+      print("This classy is based on the old, manually-generated wrapper defined in python/classy.pyx")
+
+    ###########################################################
+    # Now we can start with the actual code describing classy #
+    ###########################################################
 
     def set_default(self):
         _pars = {
@@ -393,6 +431,11 @@ cdef class Class:
             free(self.fc.name)
             free(self.fc.value)
             free(self.fc.read)
+            # Reset the allocation state.
+            self.fc.name = NULL
+            self.fc.value = NULL
+            self.fc.read = NULL
+            self.fc.size = 0
 
         self.fc.size = len(self._pars)+1 if 'base_path' not in self._pars else len(self._pars)
         self.fc.name = <FileArg*> malloc(sizeof(FileArg)*self.fc.size)
@@ -1770,6 +1813,7 @@ cdef class Class:
             z_max_nonlinear = self.z_of_tau(self.fo.tau[self.fo.index_tau_min_nl])
 
             # Check highest value of z in the requested output.
+            # (We know it's 0 since we constructed it ourselves.)
             z_max_requested = z[0]
 
             # The first z must be larger or equal to the second one, that is,
@@ -1843,10 +1887,13 @@ cdef class Class:
         if (self.pt.has_density_transfers == False) and (self.pt.has_velocity_transfers == False):
             raise CosmoSevereError("You ask classy to return transfer functions, but the input parameters sent to CLASS did not require any T(k,z) calculations; add 'dTk' and/or 'vTk' in 'output'")
 
+        if not self.pt.has_scalars:
+            raise CosmoSevereError("get_transfer_and_k_and_z() has been written assuming scalar modes are requested, but you did not ask for scalars; add 's' to the input parameter 'modes'")
+
         index_md = self.pt.index_md_scalars;
 
         if (self.pt.ic_size[index_md] > 1):
-            raise CosmoSevereError("For simplicity, get_transfer_and_k_and_z() has been written assuming only adiabatic initial conditions. You need to write the generalisation to cases with multiple initial conditions.")
+            raise CosmoSevereError("For simplicity, get_transfer_and_k_and_z() has been written assuming only a single type of initial conditions. You need to write the generalisation to cases with multiple initial conditions.")
 
         # check out put format
         if output_format == 'camb':
@@ -1901,7 +1948,10 @@ cdef class Class:
                 tk[name] = np.zeros((k_size, len(z)),'float64')
 
         # allocate the vector in wich the transfer functions will be stored temporarily for all k and types at a given z
-        data = <double*>malloc(sizeof(double)*number_of_titles*self.pt.k_size[index_md])
+        if output_format == 'camb':
+            data = <double*>malloc(sizeof(double)*self.pt.k_size[index_md]*self.pt.number_of_titles_camb_format[index_md])
+        else:
+            data = <double*>malloc(sizeof(double)*self.pt.k_size[index_md]*self.pt.number_of_titles_class_format[index_md])
 
         # get T(k,z) array
 
@@ -1948,8 +1998,9 @@ cdef class Class:
         """
         self.compute(["fourier"])
 
-        cdef np.ndarray[DTYPE_t,ndim=2] pk = np.zeros((self.fo.k_size_pk,self.fo.ln_tau_size),'float64')
-        cdef np.ndarray[DTYPE_t,ndim=1] z = np.zeros((self.fo.ln_tau_size),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=2] pk = np.zeros((self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] k_pk = np.zeros((self.fo.ln_tau_size),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] z_pk = np.zeros((self.fo.ln_tau_size),'float64')
         cdef np.ndarray[DTYPE_t,ndim=2] k4 = np.zeros((self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
         cdef np.ndarray[DTYPE_t,ndim=2] phi = np.zeros((self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
         cdef np.ndarray[DTYPE_t,ndim=2] psi = np.zeros((self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
@@ -1962,25 +2013,25 @@ cdef class Class:
         cdef int index_z
 
         # get total matter power spectrum
-        pk, k, z = self.get_pk_and_k_and_z(nonlinear=input_nonlinear, only_clustering_species = False, h_units=input_h_units)
+        pk, k_pk, z_pk = self.get_pk_and_k_and_z(nonlinear=input_nonlinear, only_clustering_species = False, h_units=input_h_units)
 
         # get transfer functions
         tk_and_k_and_z = {}
-        tk_and_k_and_z, k, z = self.get_transfer_and_k_and_z(output_format='class',h_units=input_h_units)
+        tk_and_k_and_z, k_tf, z_tf = self.get_transfer_and_k_and_z(output_format='class',h_units=input_h_units)
+
+        if not (np.array_equal(k_pk, k_tf) and np.array_equal(z_pk, z_tf)):
+            raise CosmoSevereError("Mismatch in the returned sizes for transfer and fourier -- Weyl spectrum computation not possible in this case with the implemented algorithm. Please contact the developers")
+
         phi = tk_and_k_and_z['phi']
         psi = tk_and_k_and_z['psi']
         d_m = tk_and_k_and_z['d_m']
 
-        # get an array containing k**4 (same for all redshifts)
-        for index_z in range(self.fo.ln_tau_size):
-            k4[:,index_z] = k**4
-
         # rescale total matter power spectrum to get the Weyl power spectrum times k**4
         # (the latter factor is just a convention. Since there is a factor k**2 in the Poisson equation,
         # this rescaled Weyl spectrum has a shape similar to the matter power spectrum).
-        Weyl_pk = pk * ((phi+psi)/2./d_m)**2 * k4
+        Weyl_pk = pk * ((phi+psi)/2./d_m)**2 * k_pk[:, None]**4
 
-        return Weyl_pk, k, z
+        return Weyl_pk, k_pk, z_pk
 
     def sigma(self,R,z, h_units = False):
         """
@@ -3209,9 +3260,9 @@ cdef class Class:
         number_of_titles = len(names)
         timesteps = self.ba.bt_size
 
-        data = <double*>malloc(sizeof(double)*timesteps*number_of_titles)
+        data = <double*>malloc(sizeof(double)*self.ba.data_size)
 
-        if background_output_data(&self.ba, number_of_titles, data)==_FAILURE_:
+        if background_output_data(&self.ba, data)==_FAILURE_:
             free(titles) #manual free due to error
             free(data) #manual free due to error
             raise CosmoSevereError(self.ba.error_message)
@@ -3271,9 +3322,9 @@ cdef class Class:
         number_of_titles = len(names)
         timesteps = self.th.tt_size
 
-        data = <double*>malloc(sizeof(double)*timesteps*number_of_titles)
+        data = <double*>malloc(sizeof(double)*self.th.data_size)
 
-        if thermodynamics_output_data(&self.ba, &self.th, number_of_titles, data)==_FAILURE_:
+        if thermodynamics_output_data(&self.ba, &self.th, data)==_FAILURE_:
             free(titles) #manual free due to error
             free(data) #manual free due to error
             raise CosmoSevereError(self.th.error_message)
@@ -3330,9 +3381,9 @@ cdef class Class:
         number_of_titles = len(names)
         timesteps = self.pm.lnk_size
 
-        data = <double*>malloc(sizeof(double)*timesteps*number_of_titles)
+        data = <double*>malloc(sizeof(double)*self.pm.data_size)
 
-        if primordial_output_data(&self.pt, &self.pm, number_of_titles, data)==_FAILURE_:
+        if primordial_output_data(&self.pt, &self.pm, data)==_FAILURE_:
             free(titles) #manual free due to error
             free(data) #manual free due to error
             raise CosmoSevereError(self.pm.error_message)
@@ -3440,12 +3491,16 @@ cdef class Class:
 
         return perturbations
 
-    def get_transfer(self, z=0., output_format='class'):
+    def get_transfer(self, z=0., output_format='class', mode='scalar'):
         """
-        Return all scalar transfer functions at z
+        Return the transfer functions at z
 
         Return a dictionary of transfer functions at all wavenumbers
-        for scalar perturbations and at redshift z.  The name and list
+        and at redshift z, for the scalar modes (default) or the vector
+        modes. Within a mode, the dictionary is organised by initial
+        condition suffix if more than one initial condition was
+        requested (e.g. through 'ic' for scalars or 'ic_v' for vectors).
+        The name and list
         of quantities in the returned dictionary are defined in CLASS,
         in perturbations_output_titles() and
         perturbations_output_data(), using either the 'class' format
@@ -3459,8 +3514,9 @@ cdef class Class:
         wavenumber.
 
         This function works if 'output' contains at least 'mTk' for
-        density transfer function and/or 'vTk' for velocity transfer
-        functions. To get the transfer functions at some z>0, the user
+        density transfer function, 'vTk' for (scalar) velocity transfer
+        functions, and/or 'wTk' for vector velocity transfer functions.
+        To get the transfer functions at some z>0, the user
         must set 'z_pk' or 'z_max_pk' to a value equal or bigger to
         the requested one.
 
@@ -3470,12 +3526,17 @@ cdef class Class:
             Redshift (0 by default)
 
         output_format : str, optional
-            Output format, one of 'class' (defualt) or 'camb'
+            Output format, one of 'class' (default) or 'camb'
+
+        mode : str, optional
+            'scalar' (default) or 'vector' for the transfer functions of
+            that mode only, or 'all' for a dictionary {'scalar': {...},
+            'vector': {...}} with each mode requested through 'modes'
 
         Returns
         -------
         transfers : dict
-            Dictionary of all transfer functions at each wavenumber
+            Dictionary of the transfer functions at each wavenumber
         """
         self.compute(["transfer"])
 
@@ -3485,59 +3546,81 @@ cdef class Class:
         cdef FileName ic_suffix
         cdef file_format outf
 
-        if (not self.pt.has_density_transfers) and (not self.pt.has_velocity_transfers):
-            return {}
+        if mode not in ('scalar', 'vector', 'all'):
+            raise CosmoSevereError(f"Invalid mode '{mode}': use 'scalar', 'vector' or 'all'")
+
+        transfers = {}
+
+        if (not self.pt.has_density_transfers) and (not self.pt.has_velocity_transfers) and (not self.pt.has_vector_velocity_transfers):
+            return transfers
 
         if output_format == 'camb':
             outf = camb_format
         else:
             outf = class_format
 
-        index_md = self.pt.index_md_scalars;
-        titles = <char*>calloc(_MAXTITLESTRINGLENGTH_,sizeof(char))
+        # transfer functions are only defined for scalar and vector modes (not tensors)
+        for md_name in ['scalar', 'vector']:
+            if md_name == 'scalar' and self.pt.has_scalars:
+                index_md = self.pt.index_md_scalars
+            elif md_name == 'vector' and self.pt.has_vectors:
+                index_md = self.pt.index_md_vectors
+            else:
+                continue
 
-        if perturbations_output_titles(&self.ba,&self.pt, outf, index_md, titles)==_FAILURE_:
-            free(titles) #manual free due to error
-            raise CosmoSevereError(self.pt.error_message)
+            titles = <char*>calloc(_MAXTITLESTRINGLENGTH_,sizeof(char))
 
-        tmp = <bytes> titles
-        tmp = str(tmp.decode())
-        names = tmp.split("\t")[:-1]
-        number_of_titles = len(names)
-        timesteps = self.pt.k_size[index_md]
+            if perturbations_output_titles(&self.ba,&self.pt, outf, index_md, titles)==_FAILURE_:
+                free(titles) #manual free due to error
+                raise CosmoSevereError(self.pt.error_message)
 
-        size_ic_data = timesteps*number_of_titles;
-        ic_num = self.pt.ic_size[index_md];
+            tmp = <bytes> titles
+            tmp = str(tmp.decode())
+            names = tmp.split("\t")[:-1]
+            number_of_titles = len(names)
+            timesteps = self.pt.k_size[index_md]
 
-        data = <double*>malloc(sizeof(double)*size_ic_data*ic_num)
+            size_ic_data = timesteps*number_of_titles;
+            ic_num = self.pt.ic_size[index_md];
 
-        if perturbations_output_data_at_z(&self.ba, &self.pt, outf, index_md, <double> z, number_of_titles, data)==_FAILURE_:
-            raise CosmoSevereError(self.pt.error_message)
+            if output_format == 'camb':
+                data = <double*>malloc(sizeof(double)*self.pt.data_size_camb_format[index_md])
+            else:
+                data = <double*>malloc(sizeof(double)*self.pt.data_size_class_format[index_md])
 
-        transfers = {}
-
-        for index_ic in range(ic_num):
-            if perturbations_output_firstline_and_ic_suffix(&self.pt, index_md, index_ic, ic_info, ic_suffix)==_FAILURE_:
+            if perturbations_output_data_at_z(&self.ba, &self.pt, outf, index_md, <double> z, number_of_titles, data)==_FAILURE_:
                 free(titles) #manual free due to error
                 free(data) #manual free due to error
                 raise CosmoSevereError(self.pt.error_message)
-            ic_key = <bytes> ic_suffix
 
-            tmpdict = {}
-            for i in range(number_of_titles):
-                tmpdict[names[i]] = np.zeros(timesteps, dtype=np.double)
-                for index in range(timesteps):
-                    tmpdict[names[i]][index] = data[index_ic*size_ic_data+index*number_of_titles+i]
+            mode_transfers = {}
 
-            if ic_num==1:
-                transfers = tmpdict
-            else:
-                transfers[ic_key] = tmpdict
+            for index_ic in range(ic_num):
+                if perturbations_output_firstline_and_ic_suffix(&self.pt, index_md, index_ic, ic_info, ic_suffix)==_FAILURE_:
+                    free(titles) #manual free due to error
+                    free(data) #manual free due to error
+                    raise CosmoSevereError(self.pt.error_message)
+                ic_key = <bytes> ic_suffix
 
-        free(titles)
-        free(data)
+                tmpdict = {}
+                for i in range(number_of_titles):
+                    tmpdict[names[i]] = np.zeros(timesteps, dtype=np.double)
+                    for index in range(timesteps):
+                        tmpdict[names[i]][index] = data[index_ic*size_ic_data+index*number_of_titles+i]
 
-        return transfers
+                if ic_num==1:
+                    mode_transfers = tmpdict
+                else:
+                    mode_transfers[ic_key] = tmpdict
+
+            free(titles)
+            free(data)
+
+            transfers[md_name] = mode_transfers
+
+        if mode == 'all':
+            return transfers
+        return transfers.get(mode, {})
 
     def get_current_derived_parameters(self, names):
         """

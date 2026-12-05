@@ -1,11 +1,12 @@
-# Bunch of declarations from C to python. The idea here is to define
-# only the quantities that will be used, for input, output or
-# intermediate manipulation, by the python wrapper. For instance, in
-# the precision structure, the only item used here are the error
-# message and one parameter used for an error message. That is why
-# nothing more is defined from this structure. The rest is internal in
-# Class.  If, for whatever reason, you need an other, existing
-# parameter from Class, remember to add it inside this cdef.
+# Bunch of declarations from C to python used by the OLD wrapper python/classy.pyx.
+
+############################################################################################
+#                THIS IS PART OF THE *OLD* PYTHON WRAPPER OF CLASS                         #
+#                                                                                          #
+# It was created in 2012 and constantly updated until 2026, v3.4.5, but not since then.    #
+#                                                                                          #
+# Since v3.4.5, the new, maintained wrapper of CLASS is python/classy/classy.py            #
+############################################################################################
 
 cdef extern from "class.h":
 
@@ -101,6 +102,8 @@ cdef extern from "class.h":
         double Omega0_scf
         double Omega0_k
         int bt_size
+        int number_of_titles
+        int data_size
         double Omega0_m
         double Omega0_r
         double Omega0_de
@@ -145,6 +148,8 @@ cdef extern from "class.h":
         double cross_idm_b
         double n_index_idm_b
         int tt_size
+        int number_of_titles
+        int data_size
 
     cdef struct perturbations:
         short is_allocated
@@ -172,6 +177,7 @@ cdef extern from "class.h":
         int number_of_vector_titles
         int number_of_tensor_titles
         int index_md_scalars
+        int index_md_vectors
 
         double * scalar_perturbations_data[30]
         double * vector_perturbations_data[30]
@@ -290,6 +296,10 @@ cdef extern from "class.h":
         int * tp_size
         double * ln_tau
         int ln_tau_size
+        int * number_of_titles_class_format
+        int * data_size_class_format
+        int * number_of_titles_camb_format
+        int * data_size_camb_format
 
     cdef struct transfer:
         short is_allocated
@@ -329,6 +339,8 @@ cdef extern from "class.h":
         double phi_min
         double phi_max
         int lnk_size
+        int number_of_titles
+        int data_size
 
     cdef struct harmonic:
         short is_allocated
@@ -491,19 +503,19 @@ cdef extern from "class.h":
     int background_at_z(void* pba, double z, int return_format, int inter_mode, int * last_index, double *pvecback)
     int background_at_tau(void* pba, double tau, int return_format, int inter_mode, int * last_index, double *pvecback)
     int background_output_titles(void * pba, char titles[8000])
-    int background_output_data(void *pba, int number_of_titles, double *data)
+    int background_output_data(void *pba, double *data)
 
     int thermodynamics_at_z(void * pba, void * pth, double z, int inter_mode, int * last_index, double *pvecback, double *pvecthermo)
     int thermodynamics_output_titles(void * pba, void *pth, char titles[8000])
-    int thermodynamics_output_data(void *pba, void *pth, int number_of_titles, double *data)
+    int thermodynamics_output_data(void *pba, void *pth, double *data)
 
     int perturbations_output_data_at_z(void *pba,void *ppt, file_format output_format, int index_md, double z, int number_of_titles, double *data)
     int perturbations_output_data_at_index_tau(void *pba,void *ppt, file_format output_format, int index_md, int index_tau, int number_of_titles, double *data)
     int perturbations_output_data(void *pba,void *ppt, file_format output_format, int index_md, double * tkfull, int number_of_titles, double *data)
     int perturbations_output_firstline_and_ic_suffix(void *ppt, int index_md, int index_ic, char first_line[1024], FileName ic_suffix)
-    int perturbations_output_titles(void *pba, void *ppt,  file_format output_format, int index_md, char titles[8000])
+    int perturbations_output_titles(void *pba, void *ppt, file_format output_format, int index_md, char titles[8000])
     int primordial_output_titles(void * ppt, void *ppm, char titles[8000])
-    int primordial_output_data(void *ppt, void *ppm, int number_of_titles, double *data)
+    int primordial_output_data(void *ppt, void *ppm, double *data)
 
     int harmonic_cl_at_l(void* phr,double l,double * cl,double * * cl_md,double * * cl_md_ic)
     int lensing_cl_at_l(void * ple,int l,double * cl_lensed)

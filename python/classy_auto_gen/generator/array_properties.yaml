@@ -1,0 +1,131 @@
+#-----------------------------------------------------------------------------
+# WHY THIS FILE?
+#
+# The main structures in the CLASS C code (background, thermodynamics, ...
+# abbreviated as ba, th, ...) contain two types of fields: single variables,
+# and pointers/arrays:
+# - The single variables are parsed automatically by generate_structures.py
+#   and declared as properties of the mirroring python classes (Ba, Th...)
+#   in the generated file classy_structures.pyx, which is then copied to
+#   classy_auto.pyx.
+# - The pointers/arrays are ignored by the automatic parser because the script
+#   cannot guess with which size they should be allocated in Cython.
+#
+# The pointers/arrays that are never used in classy.py can be simply ignored.
+# The ones that are used in classy.py need to be declared here manually
+# together with their size.
+#
+# Thus, this file needs to be updated whenever a new pointer declared inside
+# one of the main C-module structures needs to be known by classy.py.
+#
+#-----------------------------------------------------------------------------
+# HOW TO UPDATE THIS FILE?
+#
+# - The name of the pointer needs to be passed inside the abbreviated name
+#   of its embedding structure, example:
+#     ba:
+#       m_ncdm_eV
+#
+# - For single pointers, the description is a simple dict with two keys:
+#   - 'dtype': 'DTYPE_t' for double (default) or 'int' for integers.
+#   - 'size': size of the array without its prefix, that the code will add
+#     automatically (e.g. md_size inside pt will be converted to pt.md_size).
+#   Example:
+#     ba:
+#       m_ncdm_eV: {dtype: DTYPE_t, size: N_ncdm }
+#   (here the 'dtype: DTYPE_t' can be omitted, it is the default)
+#
+# - For multiple pointers:
+#   - Pass the 'dtype' unless it is the default.
+#   - Then pass 'dims:' to describe the few dimensions of the array.
+#   - Then pass '-' followed by a description for each dimension.
+#   - For dimensions with fixed length: '- size: <size>'
+#   - For dimensions whose length depends on the index of the first dimension:
+#     Pass two fields 'alloc:' and 'fill:'.
+#     - 'fill:' gives the true array size in the C code, which depends on the
+#       index of the first dimension designated as '$index_dim1',
+#       example:
+#         fill: "k_size[$index_dim1]"
+#     - 'alloc:' gives the maximum size across all values of this index (such
+#       that the python array is declared as rectangular with fixed sizes),
+#       example: alloc: "max(self.k_size)"
+#   A full example for the 2D-array pt.k[index_md][index_k] reads:
+#    pt:
+#      k:
+#       dims:
+#         - size: md_size
+#         - alloc: "max(self.k_size)"
+#           fill:  "k_size[$index_dim1]"
+#
+# The expression after 'size:', 'alloc:', 'fill:' obeys the convention:
+#   - a bare struct size name (e.g. "k_size", "md_size") is auto-expanded to
+#     self._internal_struct.<name> (infinitessimally faster than self.name)
+#   - any expression containing "self." is used verbatim.
+# The token $index_dim1 refers to the index of the first dimension and is
+# replaced by the generator.
+#
+# A full example for the 3D-array pt.sources[index_md][..][..] reads:
+#   pt:
+#     sources:
+#       dims:
+#         - size: md_size
+#         - alloc: "max(self.ic_size)*max(self.tp_size)"
+#           fill:  "self.ic_size[$index_dim1]*self.tp_size[$index_dim1]"
+#         - alloc: "max(self.k_size)*self._internal_struct.tau_size"
+#           fill:  "self.k_size[$index_dim1]*self._internal_struct.tau_size"
+#-----------------------------------------------------------------------------
+
+ba:
+  m_ncdm_in_eV:         { size: N_ncdm }
+
+pt:
+  ic_size:            { dtype: int,             size: md_size }
+  tp_size:            { dtype: int,             size: md_size }
+  k_size:             { dtype: int,             size: md_size }
+  k:
+    dims:
+      - size: md_size
+      - alloc: "max(self.k_size)"
+        fill:  "k_size[$index_dim1]"
+  ln_tau:             { size: ln_tau_size }
+  tau_sampling:       { size: tau_size }
+  sources:
+    dims:
+      - size: md_size
+      - alloc: "max(self.ic_size)*max(self.tp_size)"
+        fill:  "self.ic_size[$index_dim1]*self.tp_size[$index_dim1]"
+      - alloc: "max(self.k_size)*self._internal_struct.tau_size"
+        fill:  "self.k_size[$index_dim1]*self._internal_struct.tau_size"
+  scalar_perturbations_data:
+    dims:
+      - size: k_output_values_num
+      - alloc: "max(self.size_scalar_perturbation_data)"
+        fill:  "size_scalar_perturbation_data[$index_dim1]"
+  vector_perturbations_data:
+    dims:
+      - size: k_output_values_num
+      - alloc: "max(self.size_vector_perturbation_data)"
+        fill:  "size_vector_perturbation_data[$index_dim1]"
+  tensor_perturbations_data:
+    dims:
+      - size: k_output_values_num
+      - alloc: "max(self.size_tensor_perturbation_data)"
+        fill:  "size_tensor_perturbation_data[$index_dim1]"
+
+fo:
+  k:      { size: k_size }
+  ln_tau: { size: ln_tau_size }
+  tau:    { size: tau_size }
+
+hr:
+  ic_ic_ct_size:      { dtype: int, size: md_size }
+  l_max_ct:
+    dtype: int
+    dims:
+      - size: md_size
+      - size: ct_size
+
+sd:
+  sd_parameter_table: { size: type_size }
+  DI:                 { size: x_size }
+  x:                  { size: x_size }
