@@ -5209,7 +5209,7 @@ int perturbations_vector_init(
         /* perturbed recombination */
         /* the initial conditions are set when tca is switched off (current block) */
         if (ppt->has_perturbed_recombination == _TRUE_){
-          ppv->y[ppv->index_pt_perturbed_recombination_delta_temp] = 1./3.*ppv->y[ppw->pv->index_pt_delta_b];
+          ppv->y[ppv->index_pt_perturbed_recombination_delta_temp] = 1./3.*ppw->pv->y[ppw->pv->index_pt_delta_b];
           ppv->y[ppv->index_pt_perturbed_recombination_delta_chi] =0.;
         }
 
