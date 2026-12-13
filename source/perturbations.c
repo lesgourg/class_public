@@ -5207,9 +5207,15 @@ int perturbations_vector_init(
         }
 
         /* perturbed recombination */
-        /* the initial conditions are set when tca is switched off (current block) */
+        /* the initial conditions are set when tca is switched off (current block). The Compton
+           coupling of delta_T is still much faster than any other rate: start delta_T at the
+           equilibrium of its equation (with delta_chi = 0), delta_g/4 - (1-r)/r delta_g, r = T_gamma/T_b.
+           (delta_b/3 is only equal to it while delta_b = 3/4 delta_g, which no longer holds for
+           small-scale modes when tight coupling ends.) */
         if (ppt->has_perturbed_recombination == _TRUE_){
-          ppv->y[ppv->index_pt_perturbed_recombination_delta_temp] = 1./3.*ppv->y[ppw->pv->index_pt_delta_b];
+          double T_ratio = pba->T_cmb/ppw->pvecback[pba->index_bg_a]/ppw->pvecthermo[pth->index_th_Tb];
+          ppv->y[ppv->index_pt_perturbed_recombination_delta_temp] =
+            (0.25 - (1.-T_ratio)/T_ratio) * ppw->pv->y[ppw->pv->index_pt_delta_g];
           ppv->y[ppv->index_pt_perturbed_recombination_delta_chi] =0.;
         }
 
